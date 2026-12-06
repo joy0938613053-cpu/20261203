@@ -86,7 +86,7 @@
       <span>🧚 3D 擴建繁茂城鎮＋遊樂園</span>
       <span class="badge" id="clock">☀️ 09:45</span>
     </div>
-    ⌨️ <strong>WASD / 方向鍵</strong>：移動或駕駛（公園與斑馬線禁行汽機車）<br />
+    ⌨️ <strong>WASD / 方向鍵</strong>：移動或駕駛 ｜ <strong>空白鍵 / Shift</strong>：特斯拉飛行／下降<br />
     ⚡ <strong>F 鍵</strong>：互動／搶車 ｜ <strong>Ctrl 鍵</strong>：離開 ｜ <strong>R 鍵</strong>：切換第一人稱／空中視角<br />
     🖱️ <strong>拖曳</strong>：環視（<span id="yawInfo">左右 0°</span>｜<span id="pitchInfo">上下 0°</span>）｜🔍 <span class="badge" id="zoomInfo">76</span>｜🚦 <span class="badge" id="tlBadge">🟢 綠燈</span><br />
     <span id="status">狀態：<strong>徒步探索中（空中視角）</strong></span>
@@ -135,7 +135,7 @@
     let faintTimer = 0, invulnTimer = 0, slideT = 0;
 
     const spawnPos = new THREE.Vector3(-2.1, TOP_Y, 7.6);
-    const keys = { w: false, a: false, s: false, d: false };
+    const keys = { w: false, a: false, s: false, d: false, space: false, shift: false };
     const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 
     const getGeo = (k, fn) => geoPool.has(k) ? geoPool.get(k) : geoPool.set(k, fn()).get(k);
@@ -175,7 +175,7 @@
       for (let i = 0; i < vehicles.length; i++) {
         const o = vehicles[i];
         if (o === skipV) continue;
-        const vr = o.kind === "car" ? 1.05 : 0.55;
+        const vr = (o.kind === "car" || o.kind === "tesla") ? 1.05 : 0.55;
         if (Math.hypot(x - o.mesh.position.x, z - o.mesh.position.z) < r + vr) return true;
       }
       return false;
@@ -554,6 +554,43 @@
     }
 
     // 10 棟完全不重樣的房屋／商店／城市設施（style 0~9）
+    // 原有 5 棟不同樣式高樓大廈（style 0~4）
+    function createSkyscraper(style, x, y, z, rotY = 0) {
+      const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+      const winBlue = getGlowMat(0x90e0ef, 0x48bfe3, 0.5, 0.92, true), winGold = getGlowMat(0xfff3b0, 0xffb703, 0.55, 0.95, true);
+      if (style === 0) {
+        addMesh(g, getGeo("sk0B", () => new THREE.BoxGeometry(4.2, 12.5, 3.8)), getMat(0x1d3557, 0.4, 0.4), 0, 6.25, 0);
+        for (let fy = 1.6; fy <= 11.4; fy += 1.4) addMesh(g, getGeo("sk0W", () => new THREE.BoxGeometry(4.32, 0.85, 3.92)), winBlue, 0, fy, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk0Top", () => new THREE.BoxGeometry(2.5, 1.4, 2.3)), getMat(0x457b9d, 0.4, 0.4), 0, 13.2, 0, 0, 0, 0, false, false);
+        addCollider(x, z, 2.2, 2.1);
+      } else if (style === 1) {
+        addMesh(g, getGeo("sk1L1", () => new THREE.BoxGeometry(4.6, 4.6, 4.2)), getMat(0xf4a261, 0.72, 0.1), 0, 2.3, 0);
+        addMesh(g, getGeo("sk1L2", () => new THREE.BoxGeometry(3.6, 4.4, 3.2)), getMat(0xe76f51, 0.72, 0.1), 0, 6.8, 0);
+        addMesh(g, getGeo("sk1L3", () => new THREE.BoxGeometry(2.4, 3.8, 2.2)), getMat(0xfefae0, 0.72, 0.1), 0, 10.9, 0);
+        addMesh(g, getGeo("sk1W1", () => new THREE.BoxGeometry(4.7, 2.8, 4.3)), winGold, 0, 2.4, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk1W2", () => new THREE.BoxGeometry(3.7, 2.6, 3.3)), winGold, 0, 6.9, 0, 0, 0, 0, false, true);
+        addCollider(x, z, 2.4, 2.2);
+      } else if (style === 2) {
+        addMesh(g, getGeo("sk2T", () => new THREE.BoxGeometry(2.0, 11.2, 3.0)), getMat(0xe2e8f0, 0.65, 0.2), -1.4, 5.6, 0);
+        addMesh(g, getGeo("sk2T", () => new THREE.BoxGeometry(2.0, 11.2, 3.0)), getMat(0xe2e8f0, 0.65, 0.2), 1.4, 5.6, 0);
+        addMesh(g, getGeo("sk2W", () => new THREE.BoxGeometry(2.1, 8.8, 3.1)), winBlue, -1.4, 5.8, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk2W", () => new THREE.BoxGeometry(2.1, 8.8, 3.1)), winBlue, 1.4, 5.8, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk2Br", () => new THREE.BoxGeometry(1.4, 1.1, 1.6)), winGold, 0, 7.6, 0, 0, 0, 0, false, false);
+        addCollider(x, z, 2.5, 1.8);
+      } else if (style === 3) {
+        addMesh(g, getGeo("sk3Cyl", () => new THREE.CylinderGeometry(2.15, 2.3, 11.8, 12)), getMat(0x5e60ce, 0.55, 0.25), 0, 5.9, 0);
+        for (const wy of [2.4, 4.6, 6.8, 9.0]) addMesh(g, getGeo("sk3Ring", () => new THREE.CylinderGeometry(2.28, 2.28, 0.9, 12)), winGold, 0, wy, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk3Cap", () => new THREE.ConeGeometry(2.35, 1.8, 12)), getMat(0x3a0ca3, 0.5, 0.3), 0, 12.7, 0, 0, 0, 0, false, false);
+        addCollider(x, z, 2.35, 2.35);
+      } else {
+        addMesh(g, getGeo("sk4B", () => new THREE.BoxGeometry(4.2, 10.6, 3.6)), getMat(0x2a9d8f, 0.62, 0.2), 0, 5.3, 0);
+        addMesh(g, getGeo("sk4W", () => new THREE.BoxGeometry(4.32, 8.2, 3.72)), winBlue, 0, 5.4, 0, 0, 0, 0, false, true);
+        addMesh(g, getGeo("sk4Slp", () => new THREE.CylinderGeometry(0.1, 3.0, 2.8, 4)), getMat(0x264653, 0.5, 0.3), 0, 12.0, 0, 0, _PI * 0.25, 0, false, false);
+        addCollider(x, z, 2.2, 1.9);
+      }
+      scene.add(g);
+    }
+
     function createUniqueBuilding(style, x, z, rotY = 0) {
       const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rotY;
       const winB = getGlowMat(0x90e0ef, 0x48bfe3, 0.5, 0.92, true), winG = getGlowMat(0xfff3b0, 0xffb703, 0.65, 0.95, true);
@@ -810,6 +847,13 @@
       createUniqueBuilding(8, -42.0, 0, _PI * 0.5);    // 9. 圖書館／美術館
       createUniqueBuilding(9, 42.0, 12.0, -_PI * 0.5); // 10. 復古電影院
 
+      // 保留原本 5 棟不同樣式高樓大廈（擺放於外環區塊，不擋斑馬線）
+      createSkyscraper(0, -35.0, TOP_Y, -24.0, 0);
+      createSkyscraper(1, -35.0, TOP_Y, 24.0, _PI * 0.5);
+      createSkyscraper(2, 35.0, TOP_Y, 24.0, -_PI * 0.5);
+      createSkyscraper(3, 21.5, TOP_Y, 21.5, _PI);
+      createSkyscraper(4, -21.5, TOP_Y, 21.5, 0);
+
       createUtilityPolesAndWires();
       createSkyDecorations();
 
@@ -841,7 +885,20 @@
 
     function createVehicleMesh(kind, col) {
       const g = new THREE.Group(), seat = new THREE.Group();
-      if (kind === "car") {
+      if (kind === "tesla") {
+        const bodyM = getMat(0xe2e6eb, 0.24, 0.65), darkM = getMat(0x1a1e24, 0.2, 0.4), skirtM = getMat(0x222629, 0.7, 0.2);
+        addMesh(g, getGeo("tsBase", () => new THREE.BoxGeometry(1.68, 0.36, 3.2)), skirtM, 0, 0.34, 0);
+        addMesh(g, getGeo("tsBody", () => new THREE.BoxGeometry(1.64, 0.42, 3.1)), bodyM, 0, 0.58, 0);
+        const nose = addMesh(g, getGeo("tsNose", () => new THREE.BoxGeometry(1.58, 0.24, 0.9)), bodyM, 0, 0.68, 1.0, 0.22, 0, 0);
+        nose.castShadow = false;
+        addMesh(g, getGeo("tsCab", () => new THREE.BoxGeometry(1.42, 0.42, 1.85)), darkM, 0, 0.92, -0.05, -0.08, 0, 0, false, false);
+        addMesh(g, getGeo("tsLed", () => new THREE.BoxGeometry(1.52, 0.08, 0.1)), getGlowMat(0xffffff, 0x90e0ef, 1.5, 1, false), 0, 0.62, 1.56, 0, 0, 0, false, false);
+        const wGeo = getGeo("tsWhl", () => new THREE.CylinderGeometry(0.35, 0.35, 0.22, 10));
+        [[-0.84, 1.0], [0.84, 1.0], [-0.84, -1.0], [0.84, -1.0]].forEach(([wx, wz]) => addMesh(g, wGeo, skirtM, wx, 0.35, wz, 0, 0, _PI * 0.5, false, false));
+        const torso = addMesh(seat, getGeo("dTor", () => new THREE.BoxGeometry(0.42, 0.38, 0.26)), getMat(0xef476f, 0.8, 0), 0, 0.82, 0.05, 0, 0, 0, false, false);
+        addMesh(seat, getGeo("dHd", () => new THREE.SphereGeometry(0.2, 7, 5)), getMat(0xe2b494, 0.78, 0), 0, 1.1, 0.05, 0, 0, 0, false, false);
+        seat.userData.torso = torso;
+      } else if (kind === "car") {
         addMesh(g, getGeo("cBody", () => new THREE.BoxGeometry(1.6, 0.52, 3.0)), getMat(col, 0.45, 0.25), 0, 0.52, 0);
         addMesh(g, getGeo("cCab", () => new THREE.BoxGeometry(1.34, 0.48, 1.65)), getGlowMat(0xdaf4fc, 0x90e0ef, 0.2, 0.72), 0, 0.98, -0.15, 0, 0, 0, false, false);
         const wGeo = getGeo("cWhl", () => new THREE.CylinderGeometry(0.32, 0.32, 0.24, 8)), wMat = getMat(0x222629, 0.85, 0.1);
@@ -884,9 +941,13 @@
       trafficLights.push({ r, y: yB, g: gr }); scene.add(tl); addCollider(x, z, 0.24, 0.24);
     }
 
-    const drivable = (x, z, mg = 0.85, skipV = null, kind = "car") => {
+    const drivable = (x, z, mg = 0.85, skipV = null, kind = "car", isPlayer = false) => {
       if (!onPlatform(x, z, mg)) return false;
-      if (kind !== "bike" && (onZebra(x, z, mg * 0.45) || inPark(x, z, mg))) return false;
+      if (skipV && skipV.mesh.position.y > TOP_Y + 0.6) return true;
+      if (kind !== "bike") {
+        if (inPark(x, z, mg)) return false;
+        if (!isPlayer && onZebra(x, z, mg * 0.45)) return false;
+      }
       return !hitCollider(x, z, mg) && !hitOtherVehicle(x, z, mg, skipV);
     };
     const walkable = (x, z, r = 0.34) => onPlatform(x, z, r) && !hitCollider(x, z, r);
@@ -976,7 +1037,7 @@
       seat.visible = !parked;
       vehicles.push(vObj);
       interactables.push({
-        type: spec.kind, label: `${spec.kind === "car" ? "駕駛" : "騎乘"}${spec.name}`, v: vObj,
+        type: spec.kind, label: `${(spec.kind === "car" || spec.kind === "tesla") ? "駕駛" : "騎乘"}${spec.name}`, v: vObj,
         pos: () => vObj.mesh.position.clone(), exit: () => safeExitPos(vObj)
       });
       return vObj;
@@ -993,7 +1054,10 @@
         [0, 32, 0], [-32, 14, _PI * 0.5], [32, -14, -_PI * 0.5], [14, -32, _PI]
       ];
       const vList = [];
-      for (let i = 0; i < 10; i++) vList.push({ kind: "car", c: carCols[i], spd: 6.2 + (i % 3) * 0.4, name: `汽車#${i + 1}`, x: spawnPts[i][0], z: spawnPts[i][1], ry: spawnPts[i][2] });
+      for (let i = 0; i < 10; i++) {
+        if (i === 0) vList.push({ kind: "tesla", canFly: true, c: 0xe2e6eb, spd: 7.4, name: "特斯拉飛行車", x: -4.5, z: 10.5, ry: 0 });
+        else vList.push({ kind: "car", c: carCols[i], spd: 6.2 + (i % 3) * 0.4, name: `汽車#${i + 1}`, x: spawnPts[i][0], z: spawnPts[i][1], ry: spawnPts[i][2] });
+      }
       [0xff595e, 0xffca3a, 0x7209b7, 0x00b4d8, 0xfb5607].forEach((c, i) => vList.push({ kind: "moto", c, spd: 8.0, name: `機車#${i + 1}`, x: spawnPts[10 + i][0], z: spawnPts[10 + i][1], ry: spawnPts[10 + i][2] }));
       [0xffbe0b, 0x06d6a0, 0xff70a6, 0x8338ec, 0x3a86ff].forEach((c, i) => vList.push({ kind: "bike", c, spd: 5.0, name: `腳踏車#${i + 1}`, x: spawnPts[15 + i][0], z: spawnPts[15 + i][1], ry: spawnPts[15 + i][2] }));
 
@@ -1022,13 +1086,24 @@
     }
 
     function spawnElf() {
-      const elf = createRig(0x2ec4b6, 0x5c3d2e);
-      addMesh(elf.piv, getGeo("eHat", () => new THREE.ConeGeometry(0.28, 0.5, 7)), getMat(0x20a4f3, 0.68, 0.08), 0, 1.86, -0.04, -0.15, 0, 0, false, false);
-      const wMat = getGlowMat(0xe0fbfc, 0x72efdd, 0.65, 0.85);
-      const lW = addMesh(elf.piv, getGeo("eWing", () => new THREE.BoxGeometry(0.45, 0.25, 0.04)), wMat, -0.28, 1.12, -0.22, 0, 0.45, 0.25, false, false);
-      const rW = addMesh(elf.piv, getGeo("eWing", () => new THREE.BoxGeometry(0.45, 0.25, 0.04)), wMat, 0.28, 1.12, -0.22, 0, -0.45, -0.25, false, false);
-      elf.rig.position.copy(spawnPos); scene.add(elf.rig);
-      player = { ...elf, lW, rW, spd: 9.2, ph: 0 };
+      const rig = new THREE.Group(), piv = new THREE.Group(); rig.add(piv);
+      const skin = getMat(0xe2b494, 0.68, 0.04), shirt = getMat(0xf5f2e6, 0.82, 0), pants = getMat(0xa69b86, 0.84, 0), trim = getMat(0x1b1f23, 0.7, 0.05);
+      addMesh(piv, getGeo("pTor", () => new THREE.BoxGeometry(0.48, 0.64, 0.28)), shirt, 0, 0.94, 0);
+      addMesh(piv, getGeo("pV1", () => new THREE.BoxGeometry(0.22, 0.05, 0.3)), trim, 0, 1.24, 0.01, 0, 0, 0, false, false);
+      addMesh(piv, getGeo("pNeck", () => new THREE.CylinderGeometry(0.11, 0.12, 0.16, 7)), skin, 0, 1.3, 0, 0, 0, 0, false, false);
+      const hd = addMesh(piv, getGeo("pHd", () => new THREE.SphereGeometry(0.23, 10, 8)), skin, 0, 1.5, 0, 0, 0, 0, false, false);
+      hd.scale.set(0.95, 1.08, 0.98);
+      for (const sx of [-0.08, 0.08]) addMesh(piv, getGeo("pEye", () => new THREE.BoxGeometry(0.05, 0.025, 0.04)), trim, sx, 1.52, 0.21, 0, 0, 0, false, false);
+      const lGeo = getGeo("rLeg", () => new THREE.CylinderGeometry(0.095, 0.085, 0.64, 6));
+      const aGeo = getGeo("rArm", () => new THREE.CylinderGeometry(0.068, 0.06, 0.56, 6));
+      const lL = addMesh(piv, lGeo, pants, -0.13, 0.32, 0, 0, 0, 0, false, false);
+      const rL = addMesh(piv, lGeo, pants, 0.13, 0.32, 0, 0, 0, 0, false, false);
+      const lA = addMesh(piv, aGeo, skin, -0.33, 0.92, 0, 0, 0, 0, false, false);
+      const rA = addMesh(piv, aGeo, skin, 0.33, 0.92, 0, 0, 0, 0, false, false);
+      addMesh(piv, getGeo("pSlv", () => new THREE.CylinderGeometry(0.085, 0.085, 0.22, 6)), shirt, -0.33, 1.1, 0, 0, 0, 0, false, false);
+      addMesh(piv, getGeo("pSlv", () => new THREE.CylinderGeometry(0.085, 0.085, 0.22, 6)), shirt, 0.33, 1.1, 0, 0, 0, 0, false, false);
+      rig.position.copy(spawnPos); scene.add(rig);
+      player = { rig, piv, lL, rL, lA, rA, spd: 9.2, ph: 0 };
     }
 
     function updateCamera() {
@@ -1046,7 +1121,7 @@
     function updateFPV() {
       if (!player) return;
       const p = player.rig.position;
-      const eyeY = activeAct && activeAct.v && activeAct.v.kind === "car" ? p.y + 0.95 : p.y + 1.55;
+      const eyeY = activeAct && activeAct.v && (activeAct.v.kind === "car" || activeAct.v.kind === "tesla") ? p.y + 0.95 : p.y + 1.55;
       camera.position.set(p.x, eyeY, p.z);
       camera.lookAt(p.x + Math.sin(fpvYaw) * Math.cos(fpvPitch) * 10, eyeY + Math.sin(fpvPitch) * 10, p.z + Math.cos(fpvYaw) * Math.cos(fpvPitch) * 10);
     }
@@ -1074,7 +1149,7 @@
         if (activeAct.type === "swing") activeAct.entry.occ = false;
         else if (activeAct.v) {
           const v = activeAct.v;
-          v.driver = null; v.state = "parked"; v.drvSpd = 0; v.curSpd = 0; v.seat.visible = false;
+          v.driver = null; v.state = "parked"; v.drvSpd = 0; v.curSpd = 0; v.seat.visible = false; v.mesh.rotation.x = 0; v.mesh.position.y = TOP_Y;
         }
         player.rig.visible = !fpv; player.rig.position.copy(activeAct.exit());
         player.piv.rotation.set(0, 0, 0); player.piv.position.set(0, 0, 0);
@@ -1088,6 +1163,8 @@
         if (c === "KeyA" || c === "ArrowLeft") { keys.a = down; e.preventDefault(); }
         if (c === "KeyS" || c === "ArrowDown") { keys.s = down; e.preventDefault(); }
         if (c === "KeyD" || c === "ArrowRight") { keys.d = down; e.preventDefault(); }
+        if (c === "Space") { keys.space = down; if (activeAct && activeAct.v && activeAct.v.canFly) e.preventDefault(); }
+        if (c === "ShiftLeft" || c === "ShiftRight") keys.shift = down;
         if (down && c === "KeyR" && !e.repeat) {
           fpv = !fpv;
           if (fpv) { fpvYaw = player ? player.rig.rotation.y : 0; toast("👁️ 已切換為第一人稱視角", "rgba(19,115,51,0.94)", 1500); }
@@ -1113,7 +1190,7 @@
               toast(`🚗 已搶奪${v.name}，原駕駛被趕下車！`, "rgba(230,57,70,0.92)");
             }
             v.driver = "player"; v.state = "player"; v.drvSpd = 0; v.curSpd = 0;
-            v.seat.visible = v.kind === "car";
+            v.seat.visible = (v.kind === "car" || v.kind === "tesla");
             v.seat.userData.torso.material = getMat(0x2ec4b6, 0.8, 0);
           }
           syncHUD();
@@ -1122,7 +1199,7 @@
       };
       window.addEventListener("keydown", (e) => handleKey(e, true), { passive: false });
       window.addEventListener("keyup", (e) => handleKey(e, false));
-      window.addEventListener("blur", () => { keys.w = keys.a = keys.s = keys.d = false; dragging = false; });
+      window.addEventListener("blur", () => { keys.w = keys.a = keys.s = keys.d = keys.space = keys.shift = false; dragging = false; });
       document.querySelectorAll(".dbtn").forEach(b => {
         b.addEventListener("pointerdown", (e) => { e.stopPropagation(); keys[b.dataset.k] = true; });
         b.addEventListener("pointerup", () => keys[b.dataset.k] = false);
@@ -1142,7 +1219,7 @@
       if (activeAct) {
         const n = activeAct.v ? `駕駛${activeAct.v.name}` : `${activeAct.label}中`;
         st.innerHTML = `狀態：<strong style="color:#0f766e">${n}（${vMode}）</strong>`;
-        pr.style.display = "block"; pr.innerHTML = `${n} ｜ 按 <span class="key">Ctrl</span> 離開`;
+        pr.style.display = "block"; pr.innerHTML = activeAct.v && activeAct.v.canFly ? `${n} ｜ <span class="key">空白鍵</span> 飛行 ／ <span class="key">Shift</span> 下降 ｜ <span class="key">Ctrl</span> 離開` : `${n} ｜ 按 <span class="key">Ctrl</span> 離開`;
       } else {
         st.innerHTML = `狀態：<strong>徒步探索中（${vMode}）</strong>`;
         if (nearAct) {
@@ -1283,7 +1360,7 @@
       vehicles.forEach(v => {
         if (v.state === "parked") { v.curSpd = 0; return; }
         if (v.state === "npc") {
-          const mg = v.kind === "car" ? 0.95 : 0.55;
+          const mg = (v.kind === "car" || v.kind === "tesla") ? 0.95 : 0.55;
           if (v.revT > 0) {
             v.revT -= dt;
             const bx = v.mesh.position.x - Math.sin(v.rotY) * v.spd * 0.65 * dt;
@@ -1307,7 +1384,7 @@
           }
         }
         if (v.curSpd > 1.2) {
-          const hr = v.kind === "car" ? 1.55 : 1.05;
+          const hr = (v.kind === "car" || v.kind === "tesla") ? 1.55 : 1.05;
           walkers.forEach(w => { if (!w.inVehicle && !w.fly && w.rec <= 0 && Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z) < hr) { w.fly = true; w.rec = 2.4; w.vel.set(_rand(-8, 8), 12, _rand(-8, 8)); } });
           if (player && v.state === "npc" && !activeAct && faintTimer <= 0 && invulnTimer <= 0 && Math.hypot(player.rig.position.x - v.mesh.position.x, player.rig.position.z - v.mesh.position.z) < hr) {
             faintTimer = 2.4; toast("💥 被車輛撞到了！即將在中央小木屋復活..."); syncHUD();
@@ -1331,8 +1408,7 @@
       const near = !activeAct ? interactables.find(it => !(it.type === "swing" && it.entry.occ) && Math.hypot(it.pos().x - player.rig.position.x, it.pos().z - player.rig.position.z) < 3.4) || null : null;
       if (near !== nearAct) { nearAct = near; syncHUD(); }
 
-      const flap = Math.sin(sec * 12) * 0.25;
-      player.lW.rotation.y = 0.45 + flap; player.rW.rotation.y = -0.45 - flap;
+      if (player.lW) { const flap = Math.sin(sec * 12) * 0.25; player.lW.rotation.y = 0.45 + flap; player.rW.rotation.y = -0.45 - flap; }
 
       if (activeAct && activeAct.type === "swing") {
         const wp = activeAct.pos(); player.rig.position.set(wp.x, wp.y - 0.15, wp.z);
@@ -1348,7 +1424,7 @@
       }
       if (activeAct) {
         const v = activeAct.v;
-        player.rig.visible = !fpv && v.kind !== "car";
+        player.rig.visible = !fpv && v.kind !== "car" && v.kind !== "tesla";
         player.rig.position.set(v.mesh.position.x, TOP_Y + 0.35, v.mesh.position.z);
         player.rig.rotation.y = v.rotY;
         const acc = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), trn = (keys.a ? 1 : 0) - (keys.d ? 1 : 0);
@@ -1358,10 +1434,16 @@
           const dRot = trn * 2.3 * dt * (v.drvSpd >= -0.05 ? 1 : -1);
           v.rotY += dRot; if (fpv) fpvYaw += dRot;
         }
+        if (v.canFly) {
+          const vy = (keys.space ? 1 : 0) - (keys.shift ? 1 : 0);
+          if (vy !== 0) v.mesh.position.y = _constrain(v.mesh.position.y + vy * 11 * dt, TOP_Y, TOP_Y + 34);
+          v.mesh.rotation.x = vy !== 0 ? -vy * 0.14 : 0;
+        }
         const nx = v.mesh.position.x + Math.sin(v.rotY) * v.drvSpd * dt, nz = v.mesh.position.z + Math.cos(v.rotY) * v.drvSpd * dt;
-        const mg = v.kind === "car" ? 0.95 : 0.6;
-        if (drivable(nx, v.mesh.position.z, mg, v, v.kind)) v.mesh.position.x = nx;
-        if (drivable(v.mesh.position.x, nz, mg, v, v.kind)) v.mesh.position.z = nz;
+        const mg = (v.kind === "car" || v.kind === "tesla") ? 0.95 : 0.6;
+        if (drivable(nx, v.mesh.position.z, mg, v, v.kind, true)) v.mesh.position.x = nx;
+        if (drivable(v.mesh.position.x, nz, mg, v, v.kind, true)) v.mesh.position.z = nz;
+        player.rig.position.y = v.mesh.position.y + 0.35;
         v.curSpd = Math.abs(v.drvSpd); v.mesh.rotation.y = v.rotY;
         return;
       }

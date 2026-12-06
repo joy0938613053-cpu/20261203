@@ -130,7 +130,7 @@
     const lampBulbs = [], pointLights = [], nightWindows = [];
     const walkers = [], vehicles = [], trafficLights = [];
     const roadNodes = [], swings = [], colliders = [], drops = [], interactables = [];
-    let ferrisWheel = null, ferrisCabins = [], carouselGrp = null, pirateShip = null, balloons = [];
+    let ferrisWheel = null, ferrisCabins = [], carouselGrp = null, pirateShip = null, dropCar = null, coasterCar = null, hotBalloon = null, balloons = [];
     let waterRing = null, player = null, activeAct = null, nearAct = null;
     let faintTimer = 0, invulnTimer = 0, slideT = 0;
 
@@ -184,6 +184,10 @@
       for (const mid of [-13, 13]) {
         if (Math.abs(x) < 2.6 + mg && Math.abs(z - mid) < 5.0 + mg) return true;
         if (Math.abs(z) < 2.6 + mg && Math.abs(x - mid) < 5.0 + mg) return true;
+      }
+      for (const out of [-26, 26]) {
+        if (Math.abs(x - out) < 2.6 + mg && Math.abs(z) < 4.5 + mg) return true;
+        if (Math.abs(z - out) < 2.6 + mg && Math.abs(x) < 4.5 + mg) return true;
       }
       return false;
     };
@@ -294,6 +298,19 @@
           addMesh(scene, dX, dM, mid + d, TOP_Y + 0.015, outer, 0, 0, 0, false, true);
         }
       }
+      // 外環四處斑馬線 + 五彩街區磁磚地坪
+      for (const out of [-26, 26]) {
+        for (let i = 0; i < 6; i++) {
+          const off = -3.1 + i * 1.24;
+          addMesh(scene, zZ, i % 2 === 0 ? wM : bM, out, TOP_Y + 0.016, off, 0, 0, 0, false, true);
+          addMesh(scene, zX, i % 2 === 0 ? wM : bM, off, TOP_Y + 0.016, out, 0, 0, 0, false, true);
+        }
+      }
+      const tileCols = [0xfde4cf, 0xffcfd2, 0xcfdeff, 0xe2ece9, 0xfff1e6];
+      const tileGeo = getGeo("plTile", () => new THREE.BoxGeometry(5.6, 0.025, 5.6));
+      [[-36, 0], [36, 0], [0, -36], [0, 36], [-36, -36], [-36, 36], [36, 36]].forEach(([tx, tz], i) => {
+        addMesh(scene, tileGeo, getMat(tileCols[i % tileCols.length], 0.85, 0.02), tx, TOP_Y + 0.015, tz, 0, 0, 0, false, true);
+      });
     }
 
     function buildInnerZones() {
@@ -505,50 +522,104 @@
       g.add(wheel); ferrisWheel = wheel; scene.add(g); addCollider(x, z, 2.4, 2.0);
     }
 
-    // 摩天輪旁的新增「夢幻遊樂園」（大門監票所＋旋轉木馬＋海盜船＋彩旗地坪）
+    // 擴大夢幻遊樂園（含護欄、城堡元素、摩天輪、旋轉木馬、海盜船、雲霄飛車、大怒神）
     function createAmusementPark(cx, cz) {
       const g = new THREE.Group(); g.position.set(cx, TOP_Y, cz);
-      addMesh(g, new THREE.BoxGeometry(18, 0.04, 18), getMat(0xffe5ec, 0.85, 0), 0, 0.02, 0, 0, 0, 0, false, true);
+      // 繽紛棋盤磚地坪 (28 x 30)
+      addMesh(g, new THREE.BoxGeometry(28, 0.04, 30), getMat(0xffe5ec, 0.85, 0), 0, 0.02, 0, 0, 0, 0, false, true);
+      addMesh(g, new THREE.BoxGeometry(24, 0.05, 26), getMat(0xfff0f3, 0.85, 0), 0, 0.025, 0, 0, 0, 0, false, true);
 
-      // 1. 遊樂園大門與監票所
-      const archM = getMat(0xff477e, 0.6, 0.15), goldG = getGlowMat(0xffd166, 0xffb703, 0.85, 1, true);
-      addMesh(g, new THREE.CylinderGeometry(0.25, 0.3, 4.2, 8), archM, -3.2, 2.1, 7.6);
-      addMesh(g, new THREE.CylinderGeometry(0.25, 0.3, 4.2, 8), archM, 3.2, 2.1, 7.6);
-      addMesh(g, new THREE.BoxGeometry(7.2, 0.9, 0.5), goldG, 0, 4.3, 7.6, 0, 0, 0, false, false);
-      addMesh(g, new THREE.BoxGeometry(2.2, 2.1, 1.8), getMat(0x70d6ff, 0.6, 0.1), -5.0, 1.05, 7.2);
-      addMesh(g, new THREE.ConeGeometry(1.8, 1.1, 4), archM, -5.0, 2.65, 7.2, 0, _PI * 0.25, 0);
-      addCollider(cx - 3.2, cz + 7.6, 0.4, 0.4); addCollider(cx + 3.2, cz + 7.6, 0.4, 0.4); addCollider(cx - 5.0, cz + 7.2, 1.1, 1.0);
+      // 四周護欄（南側留大門入口）
+      const fM = getMat(0xff8fab, 0.65, 0.15), pG = getGeo("apPost", () => new THREE.CylinderGeometry(0.1, 0.12, 1.0, 6));
+      addMesh(g, new THREE.BoxGeometry(28, 0.14, 0.14), fM, 0, 0.72, -15);
+      addMesh(g, new THREE.BoxGeometry(0.14, 0.14, 30), fM, -14, 0.72, 0);
+      addMesh(g, new THREE.BoxGeometry(0.14, 0.14, 30), fM, 14, 0.72, 0);
+      addMesh(g, new THREE.BoxGeometry(10, 0.14, 0.14), fM, -9, 0.72, 15);
+      addMesh(g, new THREE.BoxGeometry(10, 0.14, 0.14), fM, 9, 0.72, 15);
+      for (let k = -14; k <= 14; k += 3.5) {
+        addMesh(g, pG, fM, k, 0.5, -15, 0, 0, 0, false, false);
+        addMesh(g, pG, fM, -14, 0.5, k, 0, 0, 0, false, false);
+        addMesh(g, pG, fM, 14, 0.5, k, 0, 0, 0, false, false);
+      }
+      addCollider(cx, cz - 15, 14, 0.25); addCollider(cx - 14, cz, 0.25, 15); addCollider(cx + 14, cz, 0.25, 15);
+      addCollider(cx - 9, cz + 15, 5, 0.25); addCollider(cx + 9, cz + 15, 5, 0.25);
 
-      // 2. 旋轉木馬（旋轉頂棚 + 6 匹跳動彩色木馬）
-      const carBase = new THREE.Group(); carBase.position.set(-3.2, 0, -2.0);
-      addMesh(carBase, new THREE.CylinderGeometry(4.0, 4.2, 0.35, 16), getMat(0xffbe0b, 0.6, 0.15), 0, 0.175, 0, 0, 0, 0, false, true);
-      addMesh(carBase, new THREE.CylinderGeometry(0.5, 0.6, 3.6, 10), getMat(0xff70a6, 0.5, 0.2), 0, 1.9, 0);
-      carouselGrp = new THREE.Group(); carouselGrp.position.set(0, 0, 0);
-      addMesh(carouselGrp, new THREE.ConeGeometry(4.4, 1.6, 12), getGlowMat(0xff595e, 0xff70a6, 0.35, 1, true), 0, 4.4, 0);
+      // 1. 城堡風格遊樂園大門與監票所
+      const archM = getMat(0xff477e, 0.6, 0.15), goldG = getGlowMat(0xffd166, 0xffb703, 0.9, 1, true);
+      const casW = getMat(0xf8f9fa, 0.75, 0.05), casR = getMat(0x7209b7, 0.6, 0.2);
+      for (const sx of [-3.6, 3.6]) {
+        addMesh(g, new THREE.CylinderGeometry(0.55, 0.65, 4.8, 8), casW, sx, 2.4, 14.5);
+        addMesh(g, new THREE.ConeGeometry(0.85, 1.8, 8), casR, sx, 5.7, 14.5);
+      }
+      addMesh(g, new THREE.BoxGeometry(7.2, 1.0, 0.6), goldG, 0, 4.4, 14.5, 0, 0, 0, false, false);
+      addMesh(g, new THREE.BoxGeometry(2.2, 2.1, 1.8), getMat(0x70d6ff, 0.6, 0.1), -6.0, 1.05, 13.8);
+      addMesh(g, new THREE.ConeGeometry(1.8, 1.1, 4), archM, -6.0, 2.65, 13.8, 0, _PI * 0.25, 0);
+      addCollider(cx - 3.6, cz + 14.5, 0.7, 0.7); addCollider(cx + 3.6, cz + 14.5, 0.7, 0.7); addCollider(cx - 6.0, cz + 13.8, 1.1, 1.0);
+
+      // 2. 夢幻城堡主體（位於樂園後方中央）
+      const cas = new THREE.Group(); cas.position.set(0, 0, -9.5);
+      addMesh(cas, new THREE.BoxGeometry(7.6, 4.4, 4.6), casW, 0, 2.2, 0);
+      addMesh(cas, new THREE.BoxGeometry(3.2, 6.8, 3.2), casW, 0, 3.4, 0);
+      addMesh(cas, new THREE.ConeGeometry(2.3, 3.2, 8), getGlowMat(0x4cc9f0, 0x4895ef, 0.4, 1, true), 0, 8.4, 0);
+      for (const [tx, tz] of [[-3.6, 2.0], [3.6, 2.0], [-3.6, -2.0], [3.6, -2.0]]) {
+        addMesh(cas, new THREE.CylinderGeometry(0.75, 0.85, 5.6, 8), casW, tx, 2.8, tz);
+        addMesh(cas, new THREE.ConeGeometry(1.05, 2.0, 8), casR, tx, 6.6, tz);
+      }
+      addMesh(cas, new THREE.BoxGeometry(2.2, 2.4, 0.3), goldG, 0, 1.2, 2.32, 0, 0, 0, false, false);
+      g.add(cas); addCollider(cx, cz - 9.5, 4.2, 2.8);
+
+      // 3. 摩天輪（擺在遊樂園內左側）
+      createFerrisWheel(cx - 8.5, TOP_Y, cz + 1.5, _PI * 0.15);
+
+      // 4. 旋轉木馬（樂園中央偏右）
+      const carBase = new THREE.Group(); carBase.position.set(0, 0, 2.5);
+      addMesh(carBase, new THREE.CylinderGeometry(3.6, 3.8, 0.35, 16), getMat(0xffbe0b, 0.6, 0.15), 0, 0.175, 0, 0, 0, 0, false, true);
+      addMesh(carBase, new THREE.CylinderGeometry(0.45, 0.55, 3.4, 10), getMat(0xff70a6, 0.5, 0.2), 0, 1.8, 0);
+      carouselGrp = new THREE.Group();
+      addMesh(carouselGrp, new THREE.ConeGeometry(4.0, 1.5, 12), getGlowMat(0xff595e, 0xff70a6, 0.35, 1, true), 0, 4.2, 0);
       const horseCols = [0xffffff, 0xffca3a, 0x70d6ff, 0xff70a6, 0x8ac926, 0x9b5de5];
       for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * _TWO_PI, rx = Math.cos(a) * 2.8, rz = Math.sin(a) * 2.8;
-        addMesh(carouselGrp, new THREE.CylinderGeometry(0.05, 0.05, 3.4, 5), goldG, rx, 2.0, rz, 0, 0, 0, false, false);
-        const h = addMesh(carouselGrp, new THREE.BoxGeometry(0.55, 0.55, 1.1), getMat(horseCols[i], 0.6, 0.1), rx, 1.4, rz, 0, -a, 0, false, false);
-        h.userData.baseY = 1.4; h.userData.ph = i;
+        const a = (i / 6) * _TWO_PI, rx = Math.cos(a) * 2.5, rz = Math.sin(a) * 2.5;
+        addMesh(carouselGrp, new THREE.CylinderGeometry(0.05, 0.05, 3.2, 5), goldG, rx, 1.9, rz, 0, 0, 0, false, false);
+        const h = addMesh(carouselGrp, new THREE.BoxGeometry(0.5, 0.5, 1.0), getMat(horseCols[i], 0.6, 0.1), rx, 1.35, rz, 0, -a, 0, false, false);
+        h.userData.baseY = 1.35; h.userData.ph = i;
       }
-      carBase.add(carouselGrp); g.add(carBase);
-      addCollider(cx - 3.2, cz - 2.0, 4.1, 4.1);
+      carBase.add(carouselGrp); g.add(carBase); addCollider(cx, cz + 2.5, 3.8, 3.8);
 
-      // 3. 搖擺海盜船
-      const ps = new THREE.Group(); ps.position.set(4.5, 0, -2.0);
+      // 5. 海盜船（樂園右前）
+      const ps = new THREE.Group(); ps.position.set(8.5, 0, 6.5);
       const pLeg = getMat(0x2b3a4a, 0.5, 0.3);
-      addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, -1.2, 2.2, -1.1, 0, 0, -0.25);
-      addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, 1.2, 2.2, -1.1, 0, 0, 0.25);
-      addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, -1.2, 2.2, 1.1, 0, 0, -0.25);
-      addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, 1.2, 2.2, 1.1, 0, 0, 0.25);
-      pirateShip = new THREE.Group(); pirateShip.position.set(0, 4.2, 0);
-      addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.8, 5), pLeg, 0, -1.4, -0.7, 0, 0, 0, false, false);
-      addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.8, 5), pLeg, 0, -1.4, 0.7, 0, 0, 0, false, false);
-      addMesh(pirateShip, new THREE.BoxGeometry(1.3, 0.8, 4.2), getMat(0x8d5524, 0.75, 0.1), 0, -2.8, 0);
-      addMesh(pirateShip, new THREE.BoxGeometry(0.12, 1.6, 1.4), getMat(0xf8f9fa, 0.8, 0), 0, -1.7, 0, 0, 0, 0, false, false);
-      ps.add(pirateShip); g.add(ps);
-      addCollider(cx + 4.5, cz - 2.0, 2.2, 2.4);
+      for (const [lx, lz, rz] of [[-1.1, -1.0, -0.24], [1.1, -1.0, 0.24], [-1.1, 1.0, -0.24], [1.1, 1.0, 0.24]]) {
+        addMesh(ps, new THREE.CylinderGeometry(0.13, 0.17, 4.4, 6), pLeg, lx, 2.1, lz, 0, 0, rz);
+      }
+      pirateShip = new THREE.Group(); pirateShip.position.set(0, 4.0, 0);
+      addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), pLeg, 0, -1.3, -0.6, 0, 0, 0, false, false);
+      addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), pLeg, 0, -1.3, 0.6, 0, 0, 0, false, false);
+      addMesh(pirateShip, new THREE.BoxGeometry(1.2, 0.75, 3.8), getMat(0x8d5524, 0.75, 0.1), 0, -2.6, 0);
+      addMesh(pirateShip, new THREE.BoxGeometry(0.12, 1.5, 1.3), getMat(0xf8f9fa, 0.8, 0), 0, -1.6, 0, 0, 0, 0, false, false);
+      ps.add(pirateShip); g.add(ps); addCollider(cx + 8.5, cz + 6.5, 2.0, 2.2);
+
+      // 6. 大怒神（高聳霓虹自由落體塔＋上下急墜環形座艙）
+      const dtGrp = new THREE.Group(); dtGrp.position.set(9.2, 0, -4.5);
+      addMesh(dtGrp, new THREE.CylinderGeometry(0.65, 0.85, 16.5, 8), getMat(0x2b3a4a, 0.45, 0.45), 0, 8.25, 0);
+      addMesh(dtGrp, new THREE.CylinderGeometry(0.7, 0.7, 14.5, 8), getGlowMat(0x7209b7, 0xf72585, 0.85, 1, true), 0, 8.5, 0, 0, 0, 0, false, false);
+      addMesh(dtGrp, new THREE.ConeGeometry(1.4, 1.8, 8), goldG, 0, 17.2, 0, 0, 0, 0, false, false);
+      dropCar = new THREE.Group(); dropCar.position.set(0, 2.0, 0);
+      addMesh(dropCar, new THREE.TorusGeometry(1.45, 0.32, 6, 12), getGlowMat(0xffbe0b, 0xff595e, 0.7, 1, true), 0, 0, 0, _PI * 0.5, 0, 0, false, false);
+      dtGrp.add(dropCar); g.add(dtGrp); addCollider(cx + 9.2, cz - 4.5, 1.8, 1.8);
+
+      // 7. 雲霄飛車（高架起伏彩色軌道＋飛馳列車）
+      const rcGrp = new THREE.Group(); rcGrp.position.set(-7.5, 0, -8.0);
+      const rcMat = getGlowMat(0x00bbf9, 0x00f5d4, 0.65, 1, true);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * _TWO_PI, rx = Math.cos(a) * 4.5, rz = Math.sin(a) * 3.2;
+        const h = 3.2 + Math.sin(a * 2) * 1.4;
+        addMesh(rcGrp, new THREE.CylinderGeometry(0.08, 0.1, h, 5), pLeg, rx, h * 0.5, rz, 0, 0, 0, false, false);
+        addMesh(rcGrp, new THREE.BoxGeometry(0.45, 0.22, 1.6), rcMat, rx, h, rz, 0, -a, 0, false, false);
+      }
+      coasterCar = new THREE.Group();
+      addMesh(coasterCar, new THREE.BoxGeometry(0.75, 0.5, 1.5), getGlowMat(0xff595e, 0xffca3a, 0.8, 1, true), 0, 0.25, 0, 0, 0, 0, false, false);
+      rcGrp.add(coasterCar); g.add(rcGrp); addCollider(cx - 7.5, cz - 8.0, 4.8, 3.5);
 
       scene.add(g);
     }
@@ -825,15 +896,69 @@
     }
 
     // 擴建城市：保留斑馬線通道完全暢通 + 摩天輪旁遊樂園 + 10 棟不同樣式建築
+    // 連棟住戶＋騎樓（1F 遮雨走廊圓柱＋繽紛樓層與發光窗）
+    function createRowHouses(x, z, rotY = 0) {
+      const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rotY;
+      const cols = [0xffadad, 0xffd6a5, 0xcaffbf, 0x9bf6ff], winG = getGlowMat(0xfff3b0, 0xffb703, 0.75, 0.95, true);
+      const colM = getMat(0xe2e8f0, 0.75, 0.05);
+      for (let i = 0; i < 4; i++) {
+        const ox = -4.5 + i * 3.0;
+        addMesh(g, new THREE.BoxGeometry(2.9, 2.2, 2.8), getMat(0xf8f9fa, 0.8, 0), ox, 1.1, -0.5);
+        addMesh(g, new THREE.BoxGeometry(2.9, 3.2 + (i % 2) * 0.9, 3.8), getMat(cols[i], 0.75, 0.05), ox, 3.8, 0);
+        addMesh(g, new THREE.BoxGeometry(2.2, 1.2, 3.92), winG, ox, 3.6, 0, 0, 0, 0, false, true);
+        addMesh(g, new THREE.CylinderGeometry(0.14, 0.16, 2.2, 6), colM, ox - 1.2, 1.1, 1.75, 0, 0, 0, false, false);
+        addMesh(g, new THREE.CylinderGeometry(0.14, 0.16, 2.2, 6), colM, ox + 1.2, 1.1, 1.75, 0, 0, 0, false, false);
+      }
+      scene.add(g);
+      const rot90 = Math.abs(Math.sin(rotY)) > 0.5;
+      addCollider(x, z, rot90 ? 2.1 : 6.1, rot90 ? 6.1 : 2.1);
+    }
+
+    // 傳統寺廟（紅柱、飛簷金頂、發光紅燈籠、香爐）
+    function createTemple(x, z, rotY = 0) {
+      const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rotY;
+      const red = getMat(0xc1121f, 0.65, 0.1), gold = getGlowMat(0xffd166, 0xffb703, 0.85, 1, true), st = getMat(0xe2e8f0, 0.8, 0.05);
+      addMesh(g, new THREE.BoxGeometry(7.2, 0.45, 5.8), st, 0, 0.225, 0, 0, 0, 0, false, true);
+      addMesh(g, new THREE.BoxGeometry(5.6, 2.8, 4.2), red, 0, 1.85, -0.3);
+      addMesh(g, new THREE.ConeGeometry(4.6, 1.5, 4), red, 0, 4.0, -0.3, 0, _PI * 0.25, 0);
+      addMesh(g, new THREE.ConeGeometry(3.1, 1.3, 4), gold, 0, 5.1, -0.3, 0, _PI * 0.25, 0);
+      for (const px of [-2.4, 2.4]) {
+        addMesh(g, new THREE.CylinderGeometry(0.16, 0.18, 2.8, 8), red, px, 1.85, 2.2);
+        addMesh(g, new THREE.SphereGeometry(0.28, 8, 6), getGlowMat(0xff4d4d, 0xff0000, 1.4, 1, true), px, 2.9, 2.5, 0, 0, 0, false, false);
+      }
+      addMesh(g, new THREE.CylinderGeometry(0.45, 0.35, 0.8, 8), gold, 0, 0.85, 2.6, 0, 0, 0, false, false);
+      scene.add(g); addCollider(x, z, 3.6, 3.0);
+    }
+
+    // 超大空中熱氣球
+    function createHotAirBalloon(x, y, z) {
+      const g = new THREE.Group(); g.position.set(x, y, z);
+      const cols = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x9b5de5];
+      for (let i = 0; i < 5; i++) {
+        addMesh(g, new THREE.SphereGeometry(4.8 - i * 0.45, 14, 10, i * _PI * 0.4, _PI * 0.45), getGlowMat(cols[i], cols[i], 0.28, 1, true), 0, 4.5, 0, 0, 0, 0, false, false);
+      }
+      addMesh(g, new THREE.SphereGeometry(4.6, 14, 10), getGlowMat(0xff9f1c, 0xff595e, 0.35, 1, true), 0, 4.5, 0, 0, 0, 0, false, false);
+      addMesh(g, new THREE.SphereGeometry(0.9, 8, 6), getGlowMat(0xffd166, 0xff7b00, 1.6, 1, false), 0, 0.4, 0, 0, 0, 0, false, false);
+      addMesh(g, new THREE.BoxGeometry(2.2, 1.5, 2.2), getMat(0x9c6644, 0.85, 0), 0, -2.0, 0, 0, 0, 0, false, false);
+      for (const [rx, rz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) {
+        addMesh(g, new THREE.CylinderGeometry(0.04, 0.04, 2.6, 4), getMat(0x495057, 0.8, 0), rx, -0.3, rz, 0, 0, 0, false, false);
+      }
+      scene.add(g);
+      hotBalloon = g;
+    }
+
     function populateExpandedCity() {
       createCabin(-4.8, TOP_Y, 4.8);
       createTaipei101(-21.2, TOP_Y, -21.2);
       createGasStation(-8.5, TOP_Y, -23.5, 0);
-      createFerrisWheel(21.2, TOP_Y, -21.2, -_PI * 0.25);
       createParkingLot(22.0, TOP_Y, 5.5);
 
       // 摩天輪旁的新增遊樂園（旋轉木馬＋海盜船＋大門監票所）
-      createAmusementPark(41.5, -33.5);
+      createAmusementPark(40.0, -39.0);
+      createRowHouses(-42.0, -24.0, _PI * 0.5);
+      createRowHouses(24.0, 46.0, _PI);
+      createTemple(44.0, -8.0, -_PI * 0.5);
+      createHotAirBalloon(-10, TOP_Y + 28, -10);
 
       // 10 棟完全不重樣的建築物（皆避開斑馬線入口）
       createUniqueBuilding(0, 8.5, -24.0, 0);          // 1. 便利商店
@@ -1277,6 +1402,22 @@
         carouselGrp.children.forEach(ch => { if (ch.userData.baseY !== undefined) ch.position.y = ch.userData.baseY + Math.sin(sec * 3.5 + ch.userData.ph) * 0.25; });
       }
       if (pirateShip) pirateShip.rotation.x = Math.sin(sec * 1.8) * 0.55;
+      if (dropCar) {
+        const cyc = (sec * 0.35) % 1;
+        const h = cyc < 0.65 ? (cyc / 0.65) : (cyc < 0.78 ? 1 : Math.max(0, 1 - Math.pow((cyc - 0.78) / 0.14, 2)));
+        dropCar.position.y = 1.6 + h * 13.5;
+      }
+      if (coasterCar) {
+        const a = sec * 1.65;
+        coasterCar.position.set(Math.cos(a) * 4.5, 3.2 + Math.sin(a * 2) * 1.4, Math.sin(a) * 3.2);
+        coasterCar.rotation.y = -a;
+      }
+      if (hotBalloon) {
+        hotBalloon.position.x = Math.sin(sec * 0.12) * 26;
+        hotBalloon.position.z = Math.cos(sec * 0.12) * 22;
+        hotBalloon.position.y = TOP_Y + 28 + Math.sin(sec * 0.8) * 1.5;
+        hotBalloon.rotation.y = sec * 0.1;
+      }
       for (let i = 0; i < balloons.length; i++) balloons[i].g.rotation.z = Math.sin(sec * 2.1 + balloons[i].ph) * 0.08;
     }
 

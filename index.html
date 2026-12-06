@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Three.js + p5.js 3D 低多邊形城鎮場景</title>
+  <title>3D 低多邊形城鎮場景（全滿版路網＋碰撞物理＋8分鐘晝夜照明）</title>
   <style>
     html, body {
       margin: 0;
@@ -12,7 +12,7 @@
       height: 100%;
       overflow: hidden;
       background-color: #b7e49e;
-      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+      font-family: "Microsoft JhengHei", "PingFang TC", "Inter", sans-serif;
       user-select: none;
       -webkit-user-select: none;
     }
@@ -26,21 +26,33 @@
       z-index: 1;
     }
     #three-canvas:active { cursor: grabbing; }
+
+    /* 左上角精簡資訊面板 */
     #hud {
       position: fixed;
       top: 14px;
       left: 14px;
-      background: rgba(255, 255, 255, 0.92);
-      backdrop-filter: blur(8px);
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(10px);
       color: #1f3a3d;
       padding: 12px 16px;
-      border-radius: 14px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
-      font-size: 13px;
-      line-height: 1.6;
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      font-size: 12.5px;
+      line-height: 1.58;
       pointer-events: none;
       z-index: 10;
-      max-width: 410px;
+      max-width: 415px;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+    .hud-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #132a2e;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
     }
     .hud-badge {
       display: inline-block;
@@ -49,31 +61,114 @@
       font-weight: 700;
       padding: 1px 7px;
       border-radius: 6px;
-      font-size: 12px;
+      font-size: 11.5px;
     }
     .zone-legend {
       margin-top: 6px;
       padding-top: 6px;
-      border-top: 1px dashed rgba(31, 58, 61, 0.2);
-      font-size: 12px;
+      border-top: 1px dashed rgba(31, 58, 61, 0.22);
+      font-size: 11.8px;
       color: #2d4c50;
     }
+
+    /* 右上角控制群組（攝影機重設 + 晝夜時段快轉） */
+    #top-right-controls {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      z-index: 12;
+    }
+    .ctrl-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      color: #1f3a3d;
+      border: 1px solid rgba(31, 58, 61, 0.15);
+      padding: 8px 13px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      background: rgba(255, 255, 255, 0.94);
+      color: #1f3a3d;
+      border: 1px solid rgba(31, 58, 61, 0.18);
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ctrl-btn:hover {
+      background: #ffffff;
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15);
+    }
+    .time-pill-group {
+      display: flex;
+      gap: 4px;
+    }
+    .time-pill {
+      border: none;
+      background: #edf2f4;
+      color: #2b2d42;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .time-pill:hover {
+      background: #ffd166;
+      color: #1b263b;
+    }
+
+    /* 底部互動與事件通知橫幅 */
     #interact-prompt {
       position: fixed;
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(20, 33, 38, 0.9);
+      background: rgba(20, 33, 38, 0.92);
       color: #ffffff;
-      padding: 10px 18px;
+      padding: 10px 20px;
       border-radius: 999px;
       font-size: 14px;
       font-weight: 600;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
       z-index: 15;
       pointer-events: none;
       display: none;
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      white-space: nowrap;
+    }
+    #toast-banner {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(214, 40, 40, 0.94);
+      color: #ffffff;
+      padding: 10px 20px;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      z-index: 20;
+      pointer-events: none;
+      display: none;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      text-align: center;
     }
     .key-cap {
       display: inline-block;
@@ -85,23 +180,8 @@
       margin: 0 2px;
       font-size: 12px;
     }
-    #resetCamBtn {
-      position: fixed;
-      top: 14px;
-      right: 14px;
-      background: rgba(255, 255, 255, 0.92);
-      color: #1f3a3d;
-      border: 1px solid rgba(31, 58, 61, 0.15);
-      padding: 8px 14px;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-      z-index: 12;
-      transition: transform 0.15s ease, background 0.15s ease;
-    }
-    #resetCamBtn:hover { background: #ffffff; transform: translateY(-1px); }
+
+    /* 行動裝置虛擬方向鍵 */
     #mobile-dpad {
       position: fixed;
       bottom: 18px;
@@ -116,7 +196,7 @@
       #mobile-dpad { display: grid; }
     }
     .dpad-btn {
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.88);
       border: 1px solid rgba(31, 58, 61, 0.2);
       border-radius: 12px;
       font-weight: bold;
@@ -133,20 +213,34 @@
 </head>
 <body>
   <div id="hud">
-    <strong>🧚 3D 低多邊形城鎮場景</strong><br />
-    ⌨️ <strong>WASD / 方向鍵</strong>：移動精靈或駕駛汽機車<br />
-    ⚡ <strong>F 鍵</strong>：與附近物件互動（盪鞦韆／上機車／上汽車）｜<strong>Ctrl 鍵</strong>：取消／離開互動<br />
-    🖱️ <strong>滑鼠拖曳</strong>：攝影機轉向（<span id="yawText">水平 0°</span>｜<span id="pitchText">垂直 0°</span>，限 0°~45°）｜🔍 <strong>滾輪</strong>：<span class="hud-badge" id="vsVal">58</span><br />
+    <div class="hud-title">
+      <span>🧚 3D 低多邊形城鎮場景</span>
+      <span class="hud-badge" id="clockDisplay">☀️ 10:00 白天 (8分循環)</span>
+    </div>
+    ⌨️ <strong>WASD / 方向鍵</strong>：移動精靈或駕駛汽機車（限灰色馬路行駛）<br />
+    ⚡ <strong>F 鍵</strong>：互動（盪鞦韆／上機車／上汽車）｜<strong>Ctrl 鍵</strong>：離開互動<br />
+    🖱️ <strong>滑鼠拖曳</strong>：轉向（<span id="yawText">水平 0°</span>｜<span id="pitchText">垂直 0°</span>）｜🔍 <strong>滾輪</strong>：<span class="hud-badge" id="vsVal">58</span><br />
     <span id="interactStatus">目前狀態：<strong>徒步探索中</strong></span>
     <div class="zone-legend">
-      🏞️ <strong>西北格</strong>：遊樂公園（盪鞦韆/溜滑梯/涼亭）｜🍢 <strong>東北格</strong>：夜市美食街<br />
-      🏙️ <strong>西南格</strong>：高樓百貨大樓｜📸 <strong>東南格</strong>：拍貼機＆夾娃娃互動區<br />
-      🛣️ <strong>水泥路網</strong>：九宮格斑馬線兩側與內四格皆鋪滿灰色水泥路，無空白留白
+      ⛲ <strong>中央地標</strong>：八角噴泉廣場＆小木屋重生點｜🅿️ <strong>外環</strong>：便利商店/餐廳/停車場<br />
+      🏞️ <strong>西北</strong>：遊樂公園｜🍢 <strong>東北</strong>：美食街｜🏙️ <strong>西南</strong>：百貨大樓｜📸 <strong>東南</strong>：拍貼夾娃娃
     </div>
   </div>
 
+  <div id="top-right-controls">
+    <button id="resetCamBtn" class="ctrl-btn" type="button">🔄 重設攝影機角度</button>
+    <div class="ctrl-card">
+      <span>🕒 晝夜預覽：</span>
+      <div class="time-pill-group">
+        <button class="time-pill" data-phase="0.28" type="button">☀️ 白天</button>
+        <button class="time-pill" data-phase="0.52" type="button">🌇 黃昏</button>
+        <button class="time-pill" data-phase="0.82" type="button">🌙 夜晚</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-banner"></div>
   <div id="interact-prompt"></div>
-  <button id="resetCamBtn" type="button">🔄 重設攝影機角度</button>
 
   <div id="mobile-dpad" aria-label="方向控制">
     <div></div>
@@ -159,13 +253,15 @@
 
   <script>
     // ============================================================================
-    // Three.js + p5.js 3D 低多邊形城鎮場景（單檔穩定預覽版 + F/Ctrl 互動系統）
+    // Three.js + p5.js 3D 低多邊形城鎮場景
+    // 包含：全滿版灰色馬路(填滿24塊間隙)、車輛路網限制、撞飛路人與主角暈倒小木屋復活、
+    // 中央噴泉/便利商店/餐廳/商場/停車場、8分鐘晝夜更替與夜間路燈照明
     // ============================================================================
 
-    let scene, camera, renderer, dirLight;
+    let scene, camera, renderer, dirLight, hemiLight;
     let isSceneInitialized = false;
 
-    // 攝影機縮放與 0-45 度轉向狀態
+    // 攝影機縮放與 0-45 度轉向狀態（保留原設定）
     let viewSize = 58;
     const minViewSize = 24;
     const maxViewSize = 115;
@@ -179,7 +275,7 @@
     let prevPointerY = 0;
     let lastTouchDist = 0;
 
-    // 平台、水泥路與四格區塊幾何常數（頂面統一 Y = 2.6）
+    // 平台、全滿版水泥馬路與四格主題區幾何常數（頂面統一 Y = 2.6）
     const platformCoords = [-26, 0, 26];
     const innerVoidCoords = [-13, 13];
     const platformSize = 16;
@@ -190,26 +286,39 @@
     const platformTopY = platformBaseY + platformHeight; // 2.6
     const roadWidth = 5.6;
 
-    // 共用材質快取（減少 GPU 材質與 Draw Call 開銷）
+    // 8 分鐘（480 秒）晝夜循環與夜間照明管理
+    const DAY_CYCLE_SECONDS = 480; // 8 分鐘 = 480 秒
+    let cycleTimeOffset = 135; // 預設從明亮的上午 09:45 開始，隨時間平滑推進
+    const streetLampBulbs = []; // 儲存所有路燈發光燈罩
+    const streetPointLights = []; // 儲存精選路燈與地標點光源，夜晚緩緩點亮
+    const nightEmissiveWindows = []; // 儲存建築窗戶/招牌發光材質，夜晚亮起暖光
+
+    // 共用材質快取
     const matCache = new Map();
 
-    // 主角精靈與輸入狀態
+    // 主角精靈、暈倒與輸入狀態
     let playerElf = null;
-    const playerSpawnPos = new THREE.Vector3(0, platformTopY, 3.6);
+    const playerSpawnPos = new THREE.Vector3(-4.2, platformTopY, 5.4);
     const keysPressed = { w: false, a: false, s: false, d: false };
+    let playerFaintTimer = 0;
+    let playerInvulnTimer = 0;
+    let toastTimeout = null;
 
     // 互動系統狀態
     let activeInteraction = null;
     let nearbyInteractable = null;
     const interactables = [];
 
-    // 動態實體陣列
+    // 動態實體與碰撞邊界陣列
     const walkers = [];
     const cyclists = [];
     const vehicles = [];
     const trafficLights = [];
     const roadNodes = [];
     const swingSeats = [];
+    const buildingColliders = []; // 建築與噴泉實體碰撞盒 { minX, maxX, minZ, maxZ }
+    const fountainDrops = []; // 中央噴泉動態水花粒子
+    let fountainWaterRing = null;
     let lastMillis = 0;
 
     function getSafeViewportSize() {
@@ -226,9 +335,10 @@
         const vp = getSafeViewportSize();
         initThreeScene(vp.w, vp.h);
         buildGroundAndPlatforms();
-        buildRoadsAndConcreteInfill();
+        buildFullConcreteRoadNetwork(); // 填滿所有24塊空白間隙為灰色馬路
         buildFourInnerZones();
-        populatePlatformsAndStreets();
+        buildCentralFountainLandmark(); // 最中心點地標噴泉與露天咖啡座
+        populatePlatformsAndStreets(); // 小木屋、便利商店、餐廳、停車場、路燈、花草與汽機車
         buildConnectedRoadGraph();
         spawnPedestriansAndCyclists();
         spawnPlayerElf();
@@ -262,14 +372,29 @@
       lastMillis = now;
       const elapsedSec = now * 0.001;
 
+      updateDayNightCycle(elapsedSec);
       updateTrafficLights(elapsedSec);
       updateParkSwings(elapsedSec);
+      updateFountainAnimation(dt, elapsedSec);
       updateVehicles(dt);
       updateWalkers(dt);
       updateCyclists(dt);
       updatePlayerAndInteraction(dt, elapsedSec);
 
       renderer.render(scene, camera);
+    }
+
+    // 顯示上方事件通知橫幅（撞人、暈倒、復活、禁行提示等）
+    function showToastBanner(message, bgColor = "rgba(214, 40, 40, 0.94)", durationMs = 2400) {
+      const banner = document.getElementById("toast-banner");
+      if (!banner) return;
+      banner.textContent = message;
+      banner.style.background = bgColor;
+      banner.style.display = "block";
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        banner.style.display = "none";
+      }, durationMs);
     }
 
     function makeLowPolyMat(colorHex, roughness = 0.78, metalness = 0.05) {
@@ -285,8 +410,8 @@
       return m;
     }
 
-    function makeEmissiveMat(colorHex, emissiveHex, intensity = 0.7, roughness = 0.25, opacity = 1.0) {
-      const key = `em_${colorHex}_${emissiveHex}_${intensity}_${roughness}_${opacity}`;
+    function makeEmissiveMat(colorHex, emissiveHex, intensity = 0.7, roughness = 0.25, opacity = 1.0, trackNight = false) {
+      const key = `em_${colorHex}_${emissiveHex}_${intensity}_${roughness}_${opacity}_${trackNight}`;
       if (matCache.has(key)) return matCache.get(key);
       const m = new THREE.MeshStandardMaterial({
         color: colorHex,
@@ -298,6 +423,9 @@
         flatShading: true
       });
       matCache.set(key, m);
+      if (trackNight) {
+        nightEmissiveWindows.push({ mat: m, dayIntensity: intensity * 0.35, nightIntensity: Math.max(intensity, 1.15) });
+      }
       return m;
     }
 
@@ -311,12 +439,30 @@
       return mesh;
     }
 
+    function registerBuildingCollider(cx, cz, halfW, halfD) {
+      buildingColliders.push({
+        minX: cx - halfW,
+        maxX: cx + halfW,
+        minZ: cz - halfD,
+        maxZ: cz + halfD
+      });
+    }
+
+    function isInsideAnyBuildingCollider(x, z, margin = 0.45) {
+      for (const box of buildingColliders) {
+        if (x >= box.minX - margin && x <= box.maxX + margin && z >= box.minZ - margin && z <= box.maxZ + margin) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function initThreeScene(width, height) {
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0xcbe8b8);
-      scene.fog = new THREE.Fog(0xcbe8b8, 115, 255);
+      scene.fog = new THREE.Fog(0xcbe8b8, 115, 265);
 
-      camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 400);
+      camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 420);
 
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
       renderer.setSize(width, height);
@@ -332,17 +478,17 @@
       renderer.domElement.style.zIndex = "1";
       document.body.appendChild(renderer.domElement);
 
-      const hemiLight = new THREE.HemisphereLight(0xffffff, 0x98cf7c, 0.9);
+      hemiLight = new THREE.HemisphereLight(0xffffff, 0x98cf7c, 0.9);
       hemiLight.position.set(0, 70, 0);
       scene.add(hemiLight);
 
       dirLight = new THREE.DirectionalLight(0xfff9eb, 1.38);
       dirLight.position.set(44, 72, 40);
       dirLight.castShadow = true;
-      dirLight.shadow.mapSize.set(1536, 1536);
+      dirLight.shadow.mapSize.set(2048, 2048);
       dirLight.shadow.camera.near = 10;
-      dirLight.shadow.camera.far = 190;
-      const r = 58;
+      dirLight.shadow.camera.far = 200;
+      const r = 62;
       dirLight.shadow.camera.left = -r;
       dirLight.shadow.camera.right = r;
       dirLight.shadow.camera.top = r;
@@ -351,6 +497,113 @@
       dirLight.shadow.normalBias = 0.02;
       scene.add(dirLight);
       scene.add(dirLight.target);
+    }
+
+    // ============================================================================
+    // 8 分鐘（480 秒）真實晝夜更替光影與夜間路燈照明系統
+    // ============================================================================
+    function updateDayNightCycle(elapsedSec) {
+      const totalSec = (elapsedSec + cycleTimeOffset) % DAY_CYCLE_SECONDS;
+      const phase = totalSec / DAY_CYCLE_SECONDS; // 0.0 ~ 1.0 (0=午夜00:00, 0.25=日出06:00, 0.5=正午12:00, 0.75=日落18:00)
+
+      // 換算 24 小時制城鎮時鐘顯示
+      const totalHours = phase * 24;
+      const hh = Math.floor(totalHours);
+      const mm = Math.floor((totalHours - hh) * 60);
+      const timeStr = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+
+      // 太陽仰角（phase 0.25 日出, 0.5 正午最高, 0.75 日落）
+      const sunAngle = (phase - 0.25) * Math.PI * 2;
+      const sunElevation = Math.sin(sunAngle); // -1 (深夜) ~ +1 (正午)
+      const sunAzimuth = Math.cos(sunAngle);
+
+      // 更新太陽平行光位置與陰影方向
+      const sunDist = 78;
+      dirLight.position.set(
+        sunAzimuth * sunDist,
+        Math.max(12, sunElevation * sunDist + 16),
+        42 * Math.cos(phase * Math.PI)
+      );
+
+      // 計算關鍵時段顏色漸變（深夜 -> 黎明 -> 白天 -> 黃昏 -> 深夜）
+      const nightSky = new THREE.Color(0x0d1b2a);
+      const dawnSky = new THREE.Color(0xf4a261);
+      const daySky = new THREE.Color(0xcbe8b8);
+      const duskSky = new THREE.Color(0xe76f51);
+
+      const skyColor = new THREE.Color();
+      let nightFactor = 0; // 0 = 全白天, 1 = 全深夜（控制路燈亮起程度）
+      let periodLabel = "☀️ 白天";
+
+      if (phase >= 0.22 && phase < 0.30) {
+        // 黎明破曉 (05:15 ~ 07:12)
+        const t = (phase - 0.22) / 0.08;
+        if (t < 0.5) {
+          skyColor.lerpColors(nightSky, dawnSky, t * 2);
+        } else {
+          skyColor.lerpColors(dawnSky, daySky, (t - 0.5) * 2);
+        }
+        nightFactor = 1.0 - t;
+        periodLabel = "🌅 清晨";
+      } else if (phase >= 0.30 && phase < 0.70) {
+        // 白天正午 (07:12 ~ 16:48)
+        skyColor.copy(daySky);
+        nightFactor = 0.0;
+        periodLabel = phase < 0.48 ? "☀️ 上午" : "☀️ 下午";
+      } else if (phase >= 0.70 && phase < 0.80) {
+        // 黃昏日落 (16:48 ~ 19:12)
+        const t = (phase - 0.70) / 0.10;
+        if (t < 0.5) {
+          skyColor.lerpColors(daySky, duskSky, t * 2);
+        } else {
+          skyColor.lerpColors(duskSky, nightSky, (t - 0.5) * 2);
+        }
+        nightFactor = t;
+        periodLabel = "🌇 黃昏";
+      } else {
+        // 夜晚星空 (19:12 ~ 05:15)
+        skyColor.copy(nightSky);
+        nightFactor = 1.0;
+        periodLabel = "🌙 夜晚";
+      }
+
+      scene.background.copy(skyColor);
+      scene.fog.color.copy(skyColor);
+
+      // 太陽光與環境光強度平滑過渡
+      const dayFactor = 1.0 - nightFactor;
+      dirLight.intensity = 0.18 + dayFactor * 1.25;
+      if (periodLabel === "🌇 黃昏" || periodLabel === "🌅 清晨") {
+        dirLight.color.setHex(0xffb703);
+      } else if (nightFactor > 0.7) {
+        dirLight.color.setHex(0x8ecae6); // 月光冷藍調
+      } else {
+        dirLight.color.setHex(0xfff9eb);
+      }
+
+      hemiLight.intensity = 0.28 + dayFactor * 0.64;
+      hemiLight.color.setHex(nightFactor > 0.6 ? 0x3d5a80 : 0xffffff);
+      hemiLight.groundColor.setHex(nightFactor > 0.6 ? 0x1b263b : 0x98cf7c);
+
+      // 夜晚來臨時，路燈緩緩亮起並照亮整座城市
+      const lampGlow = Math.pow(nightFactor, 1.15);
+      for (const bulbMat of streetLampBulbs) {
+        bulbMat.emissiveIntensity = 0.12 + lampGlow * 2.1;
+      }
+      for (const ptLight of streetPointLights) {
+        ptLight.intensity = lampGlow * ptLight.userData.maxIntensity;
+      }
+      for (const winEntry of nightEmissiveWindows) {
+        winEntry.mat.emissiveIntensity =
+          winEntry.dayIntensity + lampGlow * (winEntry.nightIntensity - winEntry.dayIntensity);
+      }
+
+      const clockEl = document.getElementById("clockDisplay");
+      if (clockEl) {
+        clockEl.textContent = `${periodLabel} ${timeStr}`;
+        clockEl.style.background = nightFactor > 0.5 ? "#1d3557" : "#e6f4ea";
+        clockEl.style.color = nightFactor > 0.5 ? "#ffd166" : "#137333";
+      }
     }
 
     function updateCameraFromViewSize() {
@@ -415,6 +668,16 @@
           updateCameraFromViewSize();
         });
       }
+
+      // 快捷切換晝夜時段按鈕（方便預覽白天/黃昏/夜晚路燈照明）
+      document.querySelectorAll(".time-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetPhase = parseFloat(btn.getAttribute("data-phase"));
+          const currentElapsed = (typeof millis === "function" ? millis() : performance.now()) * 0.001;
+          cycleTimeOffset = targetPhase * DAY_CYCLE_SECONDS - (currentElapsed % DAY_CYCLE_SECONDS);
+          if (cycleTimeOffset < 0) cycleTimeOffset += DAY_CYCLE_SECONDS;
+        });
+      });
 
       window.addEventListener("keydown", (e) => {
         const k = e.key.toLowerCase();
@@ -482,7 +745,7 @@
     function buildGroundAndPlatforms() {
       addShadowMesh(
         scene,
-        new THREE.BoxGeometry(156, 1.4, 156),
+        new THREE.BoxGeometry(164, 1.4, 164),
         makeLowPolyMat(0xb7e89b, 0.9, 0.0),
         0, greenGroundTopY - 0.7, 0, 0, 0, 0, false, true
       );
@@ -507,101 +770,96 @@
       }
     }
 
-    function buildRoadsAndConcreteInfill() {
+    // ============================================================================
+    // 【核心修改 1】填滿圖片中全部 24 塊空白間隙為灰色馬路（頂面統一 Y = 2.6）
+    // 九宮格 [-26, 0, 26] 間隙中心在 [-13, 13]（寬度 10），原本道路寬 5.6 留下 24 塊 2.2 寬間隙
+    // 現在將所有 12 段主幹道寬度直接擴展為滿版 10.0，同時保留中央十字雙向斑馬線
+    // ============================================================================
+    function buildFullConcreteRoadNetwork() {
       const sideDarkMat = makeLowPolyMat(0x4b5158, 0.88, 0.04);
       const concreteRoadMat = makeLowPolyMat(0x646b73, 0.86, 0.04);
+      const laneDividerMat = makeLowPolyMat(0xadb5bd, 0.8, 0.02);
       const whiteMat = makeLowPolyMat(0xf8f9fa, 0.75, 0.02);
       const blackMat = makeLowPolyMat(0x1b1f23, 0.82, 0.05);
       const roadCenterY = platformBaseY + platformHeight * 0.5;
       const topY = platformHeight * 0.5 + 0.012;
+      const fullCorridorWidth = 10.0; // 完整填滿 [-18,-8] 與 [8,18] 的 10 單位寬度，零空白間隙！
 
-      // 南北向 6 段
+      // 1. 南北向 6 段滿版灰色馬路（x = -26, 0, 26；z 橫跨 [-18,-8] 與 [8,18]）
       for (let gx = 0; gx < 3; gx++) {
-        const isOuter = gx === 0 || gx === 2;
+        const isCenterCross = gx === 1;
         for (let gz = 0; gz < 2; gz++) {
           const z0 = platformCoords[gz] + platformSize * 0.5;
           const z1 = platformCoords[gz + 1] - platformSize * 0.5;
-          const len = z1 - z0;
-          const cz = (z0 + z1) * 0.5;
+          const len = z1 - z0; // 10.0
+          const cz = (z0 + z1) * 0.5; // -13 或 +13
           const cx = platformCoords[gx];
 
           const grp = new THREE.Group();
           grp.position.set(cx, roadCenterY, cz);
           const box = new THREE.Mesh(
-            new THREE.BoxGeometry(roadWidth, platformHeight, len),
+            new THREE.BoxGeometry(fullCorridorWidth, platformHeight, len),
             [sideDarkMat, sideDarkMat, concreteRoadMat, sideDarkMat, sideDarkMat, sideDarkMat]
           );
           box.castShadow = true;
           box.receiveShadow = true;
           grp.add(box);
 
-          if (!isOuter) {
+          if (isCenterCross) {
+            // 中央南北向斑馬線保留在中央車道寬度內，兩側鋪滿灰色馬路
             const stripeCount = 8;
             const stripeLen = len / stripeCount;
-            const stripeGeo = new THREE.BoxGeometry(roadWidth - 0.24, 0.025, stripeLen * 0.92);
+            const stripeGeo = new THREE.BoxGeometry(roadWidth - 0.3, 0.025, stripeLen * 0.9);
             for (let i = 0; i < stripeCount; i++) {
               const oz = -len * 0.5 + stripeLen * (i + 0.5);
               addShadowMesh(grp, stripeGeo, i % 2 === 0 ? whiteMat : blackMat, 0, topY, oz, 0, 0, 0, false, true);
+            }
+          } else {
+            // 外環南北向道路加上精緻虛線標線
+            for (const dz of [-3.0, 0, 3.0]) {
+              addShadowMesh(grp, new THREE.BoxGeometry(0.18, 0.02, 1.5), laneDividerMat, 0, topY, dz, 0, 0, 0, false, true);
             }
           }
           scene.add(grp);
         }
       }
 
-      // 東西向 6 段
+      // 2. 東西向 6 段滿版灰色馬路（z = -26, 0, 26；x 橫跨 [-18,-8] 與 [8,18]）
       for (let gz = 0; gz < 3; gz++) {
-        const isOuter = gz === 0 || gz === 2;
+        const isCenterCross = gz === 1;
         for (let gx = 0; gx < 2; gx++) {
           const x0 = platformCoords[gx] + platformSize * 0.5;
           const x1 = platformCoords[gx + 1] - platformSize * 0.5;
-          const len = x1 - x0;
-          const cx = (x0 + x1) * 0.5;
+          const len = x1 - x0; // 10.0
+          const cx = (x0 + x1) * 0.5; // -13 或 +13
           const cz = platformCoords[gz];
 
           const grp = new THREE.Group();
           grp.position.set(cx, roadCenterY, cz);
           const box = new THREE.Mesh(
-            new THREE.BoxGeometry(len, platformHeight, roadWidth),
+            new THREE.BoxGeometry(len, platformHeight, fullCorridorWidth),
             [sideDarkMat, sideDarkMat, concreteRoadMat, sideDarkMat, sideDarkMat, sideDarkMat]
           );
           box.castShadow = true;
           box.receiveShadow = true;
           grp.add(box);
 
-          if (!isOuter) {
+          if (isCenterCross) {
+            // 中央東西向斑馬線
             const stripeCount = 8;
             const stripeLen = len / stripeCount;
-            const stripeGeo = new THREE.BoxGeometry(stripeLen * 0.92, 0.025, roadWidth - 0.24);
+            const stripeGeo = new THREE.BoxGeometry(stripeLen * 0.9, 0.025, roadWidth - 0.3);
             for (let i = 0; i < stripeCount; i++) {
               const ox = -len * 0.5 + stripeLen * (i + 0.5);
               addShadowMesh(grp, stripeGeo, i % 2 === 0 ? whiteMat : blackMat, ox, topY, 0, 0, 0, 0, false, true);
             }
+          } else {
+            // 外環東西向道路加上精緻虛線標線
+            for (const dx of [-3.0, 0, 3.0]) {
+              addShadowMesh(grp, new THREE.BoxGeometry(1.5, 0.02, 0.18), laneDividerMat, dx, topY, 0, 0, 0, 0, false, true);
+            }
           }
           scene.add(grp);
-        }
-      }
-
-      // 填滿九宮格內斑馬線左右兩側的所有空白處（灰色水泥路，無任何留白）
-      const fillSideLen = 10.0;
-      const fillStripW = 2.2;
-      const fillGeoNS = new THREE.BoxGeometry(fillStripW, platformHeight, fillSideLen);
-      const fillGeoEW = new THREE.BoxGeometry(fillSideLen, platformHeight, fillStripW);
-      const fillMats = [sideDarkMat, sideDarkMat, concreteRoadMat, sideDarkMat, sideDarkMat, sideDarkMat];
-
-      for (const vz of innerVoidCoords) {
-        for (const sx of [-3.9, 3.9]) {
-          const m = new THREE.Mesh(fillGeoNS, fillMats);
-          m.position.set(sx, roadCenterY, vz);
-          m.receiveShadow = true;
-          scene.add(m);
-        }
-      }
-      for (const vx of innerVoidCoords) {
-        for (const sz of [-3.9, 3.9]) {
-          const m = new THREE.Mesh(fillGeoEW, fillMats);
-          m.position.set(vx, roadCenterY, sz);
-          m.receiveShadow = true;
-          scene.add(m);
         }
       }
     }
@@ -706,7 +964,6 @@
       }
       park.add(swingSet);
 
-      // 蹺蹺板與小樹
       addShadowMesh(park, new THREE.ConeGeometry(0.35, 0.55, 4), poleTeal, 1.8, 0.275, 1.8, 0, Math.PI * 0.25, 0, true, true);
       addShadowMesh(park, new THREE.BoxGeometry(2.4, 0.12, 0.32), makeLowPolyMat(0xff758f, 0.65, 0.1), 1.8, 0.58, 1.8, 0, 0, 0.16, true, true);
       addShadowMesh(park, new THREE.CylinderGeometry(0.11, 0.15, 1.0, 6), woodMat, 0.2, 0.5, 0.2, 0, 0, 0, true, true);
@@ -721,7 +978,7 @@
       market.position.set(cx, py, cz);
 
       const pillarRed = makeLowPolyMat(0xd62828, 0.65, 0.15);
-      const signGold = makeEmissiveMat(0xfcbf49, 0xff9f1c, 0.35, 0.5);
+      const signGold = makeEmissiveMat(0xfcbf49, 0xff9f1c, 0.45, 0.5, 1.0, true);
       addShadowMesh(market, new THREE.CylinderGeometry(0.15, 0.18, 2.8, 7), pillarRed, -1.65, 1.4, 3.7, 0, 0, 0, true, true);
       addShadowMesh(market, new THREE.CylinderGeometry(0.15, 0.18, 2.8, 7), pillarRed, 1.65, 1.4, 3.7, 0, 0, 0, true, true);
       addShadowMesh(market, new THREE.BoxGeometry(3.9, 0.52, 0.34), pillarRed, 0, 2.85, 3.7, 0, 0, 0, true, true);
@@ -755,7 +1012,7 @@
         addShadowMesh(market, new THREE.CylinderGeometry(0.22, 0.26, 0.42, 7), stoolMat, 2.0 + dx, 0.21, 1.2 + dz, 0, 0, 0, true, true);
       }
 
-      const lanternMat = makeEmissiveMat(0xffbe0b, 0xff5400, 0.85, 0.4);
+      const lanternMat = makeEmissiveMat(0xffbe0b, 0xff5400, 0.85, 0.4, 1.0, true);
       for (let lx = -2.8; lx <= 2.8; lx += 1.4) {
         addShadowMesh(market, new THREE.SphereGeometry(0.2, 7, 6), lanternMat, lx, 2.65, -0.5, 0, 0, 0, false, false);
       }
@@ -763,7 +1020,6 @@
       scene.add(market);
     }
 
-    // 【高樓百貨公司】多層挑高玻璃帷幕大樓＋頂樓看板＋雙翼結構（總高約 11.8 單位）
     function buildHighRiseDepartmentMall(cx, py, cz) {
       createInnerZoneConcreteBase(cx, cz);
       const tower = new THREE.Group();
@@ -772,17 +1028,15 @@
       const stoneMat = makeLowPolyMat(0xe9eef2, 0.7, 0.1);
       const steelMat = makeLowPolyMat(0x2b3a4a, 0.45, 0.45);
       const accentBlueMat = makeLowPolyMat(0x1d63b8, 0.5, 0.25);
-      const glassMat = makeEmissiveMat(0x90e0ef, 0x0096c7, 0.35, 0.15, 0.92);
-      const signMat = makeEmissiveMat(0xfff3b0, 0xffb703, 0.9, 0.3);
+      const glassMat = makeEmissiveMat(0x90e0ef, 0x0096c7, 0.4, 0.15, 0.92, true);
+      const signMat = makeEmissiveMat(0xfff3b0, 0xffb703, 0.9, 0.3, 1.0, true);
 
-      // 1. 裙樓基座與雙翼結構
       addShadowMesh(tower, new THREE.BoxGeometry(6.8, 2.4, 6.4), stoneMat, 0, 1.2, 0, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(1.5, 5.4, 4.4), accentBlueMat, -3.1, 2.7, -0.2, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(1.5, 5.4, 4.4), accentBlueMat, 3.1, 2.7, -0.2, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(5.2, 1.6, 0.22), glassMat, 0, 1.1, 3.22, 0, 0, 0, false, true);
       addShadowMesh(tower, new THREE.BoxGeometry(3.4, 0.26, 1.1), accentBlueMat, 0, 2.05, 3.65, 0.08, 0, 0, true, true);
 
-      // 2. 高樓主塔身（從 Y=2.4 升至 Y=9.6）
       addShadowMesh(tower, new THREE.BoxGeometry(5.0, 7.2, 4.8), stoneMat, 0, 6.0, -0.2, 0, 0, 0, true, true);
       for (const wy of [3.5, 5.2, 6.9, 8.6]) {
         addShadowMesh(tower, new THREE.BoxGeometry(4.1, 1.05, 0.16), glassMat, 0, wy, 2.22, 0, 0, 0, false, true);
@@ -792,12 +1046,10 @@
         addShadowMesh(tower, new THREE.BoxGeometry(5.16, 0.16, 4.96), steelMat, 0, wy + 0.62, -0.2, 0, 0, 0, true, true);
       }
 
-      // 垂直鋼骨裝飾柱
       for (const vx of [-2.45, -1.22, 1.22, 2.45]) {
         addShadowMesh(tower, new THREE.BoxGeometry(0.22, 7.3, 0.22), steelMat, vx, 6.0, 2.24, 0, 0, 0, true, true);
       }
 
-      // 3. 頂層收分冠冕、高聳「MALL」看板與天線
       addShadowMesh(tower, new THREE.BoxGeometry(3.8, 1.1, 3.6), steelMat, 0, 10.15, -0.2, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(3.2, 0.85, 0.35), accentBlueMat, 0, 10.2, 1.72, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(2.7, 0.55, 0.42), signMat, 0, 10.2, 1.72, 0, 0, 0, false, true);
@@ -811,8 +1063,8 @@
       const plaza = new THREE.Group();
       plaza.position.set(cx, py, cz);
 
-      const glassMat = makeEmissiveMat(0xcaf0f8, 0x90e0ef, 0.4, 0.15, 0.82);
-      const screenMat = makeEmissiveMat(0xffffff, 0xff70a6, 0.85, 0.3);
+      const glassMat = makeEmissiveMat(0xcaf0f8, 0x90e0ef, 0.4, 0.15, 0.82, true);
+      const screenMat = makeEmissiveMat(0xffffff, 0xff70a6, 0.85, 0.3, 1.0, true);
 
       const boothColors = [0xff70a6, 0x70d6ff];
       for (let i = 0; i < 2; i++) {
@@ -848,11 +1100,242 @@
       scene.add(plaza);
     }
 
+    // ============================================================================
+    // 【核心修改 3A】最中心點地標噴泉（位於中央平台核心 (0, platformTopY, -1.6)）
+    // 包含八角石造水池、水波圓盤、雙層水盤、噴水柱與動態水花，並配備夜間暖光照明
+    // ============================================================================
+    function buildCentralFountainLandmark() {
+      const fx = 0;
+      const fz = -1.6;
+      const py = platformTopY;
+      const fountain = new THREE.Group();
+      fountain.position.set(fx, py, fz);
+
+      const stoneMat = makeLowPolyMat(0xe2e8f0, 0.75, 0.08);
+      const darkTrimMat = makeLowPolyMat(0x94a3b8, 0.7, 0.15);
+      const waterMat = makeEmissiveMat(0x48cae4, 0x00b4d8, 0.45, 0.15, 0.88, true);
+
+      // 外圈八角石砌水池
+      addShadowMesh(fountain, new THREE.CylinderGeometry(2.75, 2.95, 0.52, 8), stoneMat, 0, 0.26, 0, 0, Math.PI / 8, 0, true, true);
+      addShadowMesh(fountain, new THREE.CylinderGeometry(2.85, 2.85, 0.14, 8), darkTrimMat, 0, 0.55, 0, 0, Math.PI / 8, 0, true, true);
+
+      // 池水與動態水波環
+      addShadowMesh(fountain, new THREE.CylinderGeometry(2.45, 2.45, 0.42, 8), waterMat, 0, 0.25, 0, 0, Math.PI / 8, 0, false, true);
+      fountainWaterRing = addShadowMesh(fountain, new THREE.RingGeometry(0.75, 1.45, 16), waterMat, 0, 0.49, 0, -Math.PI * 0.5, 0, 0, false, false);
+
+      // 中央噴泉石柱與雙層水盤
+      addShadowMesh(fountain, new THREE.CylinderGeometry(0.55, 0.72, 1.25, 8), stoneMat, 0, 0.65, 0, 0, 0, 0, true, true);
+      addShadowMesh(fountain, new THREE.CylinderGeometry(1.35, 0.85, 0.28, 8), stoneMat, 0, 1.32, 0, 0, 0, 0, true, true);
+      addShadowMesh(fountain, new THREE.CylinderGeometry(1.22, 1.22, 0.12, 8), waterMat, 0, 1.44, 0, 0, 0, 0, false, true);
+
+      addShadowMesh(fountain, new THREE.CylinderGeometry(0.32, 0.42, 0.95, 8), stoneMat, 0, 1.85, 0, 0, 0, 0, true, true);
+      addShadowMesh(fountain, new THREE.CylinderGeometry(0.75, 0.45, 0.22, 8), stoneMat, 0, 2.35, 0, 0, 0, 0, true, true);
+      addShadowMesh(fountain, new THREE.ConeGeometry(0.24, 0.55, 6), darkTrimMat, 0, 2.68, 0, 0, 0, 0, true, true);
+
+      // 動態水花粒子（8 顆跳躍水滴）
+      const dropGeo = new THREE.OctahedronGeometry(0.13, 0);
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2;
+        const drop = addShadowMesh(fountain, dropGeo, waterMat, Math.cos(angle) * 0.65, 2.5, Math.sin(angle) * 0.65, 0, 0, 0, false, false);
+        fountainDrops.push({ mesh: drop, angle, phase: i * 0.8 });
+      }
+
+      // 噴泉夜間水底暖光點光源
+      const fountainLight = new THREE.PointLight(0x72efdd, 0, 14, 1.6);
+      fountainLight.position.set(0, 1.6, 0);
+      fountainLight.userData = { maxIntensity: 1.5 };
+      fountain.add(fountainLight);
+      streetPointLights.push(fountainLight);
+
+      scene.add(fountain);
+      registerBuildingCollider(fx, fz, 2.75, 2.75);
+    }
+
+    function updateFountainAnimation(dt, elapsedSec) {
+      if (fountainWaterRing) {
+        const s = 0.85 + Math.sin(elapsedSec * 3.2) * 0.18;
+        fountainWaterRing.scale.set(s, s, 1);
+      }
+      for (const d of fountainDrops) {
+        const t = (elapsedSec * 2.4 + d.phase) % 1.0;
+        const radius = 0.35 + t * 1.45;
+        const height = 2.65 + Math.sin(t * Math.PI) * 0.95 - t * 1.1;
+        d.mesh.position.set(Math.cos(d.angle) * radius, height, Math.sin(d.angle) * radius);
+        d.mesh.rotation.y += dt * 4;
+      }
+    }
+
     function updateParkSwings(elapsedSec) {
       for (const s of swingSeats) {
         const amp = s.occupied ? 0.55 : 0.32;
         s.pivot.rotation.x = sin(elapsedSec * 2.5 + s.phaseOffset) * amp;
       }
+    }
+
+    // ============================================================================
+    // 【核心修改 3B】新增多樣化精緻建築：便利商店、特色餐廳、精品商場、停車場
+    // ============================================================================
+    function createConvenienceStore(x, y, z, rotY = 0) {
+      const store = new THREE.Group();
+      store.position.set(x, y, z);
+      store.rotation.y = rotY;
+
+      const wallMat = makeLowPolyMat(0xf8f9fa, 0.78, 0.05);
+      const stripeOrange = makeLowPolyMat(0xf77f00, 0.65, 0.1);
+      const stripeGreen = makeLowPolyMat(0x2a9d8f, 0.65, 0.1);
+      const stripeRed = makeLowPolyMat(0xe63946, 0.65, 0.1);
+      const glassMat = makeEmissiveMat(0xdaf4fc, 0xfff3b0, 0.55, 0.2, 0.9, true);
+      const signMat = makeEmissiveMat(0xffffff, 0xffd166, 0.85, 0.3, 1.0, true);
+
+      // 主建築
+      addShadowMesh(store, new THREE.BoxGeometry(4.4, 2.5, 3.2), wallMat, 0, 1.25, 0, 0, 0, 0, true, true);
+      // 經典三色招牌燈箱
+      addShadowMesh(store, new THREE.BoxGeometry(4.65, 0.22, 3.45), stripeOrange, 0, 2.62, 0, 0, 0, 0, true, true);
+      addShadowMesh(store, new THREE.BoxGeometry(4.65, 0.18, 3.45), stripeGreen, 0, 2.82, 0, 0, 0, 0, true, true);
+      addShadowMesh(store, new THREE.BoxGeometry(4.65, 0.16, 3.45), stripeRed, 0, 2.99, 0, 0, 0, 0, true, true);
+      addShadowMesh(store, new THREE.BoxGeometry(2.6, 0.42, 0.25), signMat, 0, 2.8, 1.72, 0, 0, 0, false, true);
+
+      // 大面落地玻璃櫥窗與自動門
+      addShadowMesh(store, new THREE.BoxGeometry(1.35, 1.65, 0.14), glassMat, -1.25, 0.9, 1.62, 0, 0, 0, false, true);
+      addShadowMesh(store, new THREE.BoxGeometry(1.35, 1.65, 0.14), glassMat, 1.25, 0.9, 1.62, 0, 0, 0, false, true);
+      addShadowMesh(store, new THREE.BoxGeometry(0.95, 1.75, 0.14), makeLowPolyMat(0x457b9d, 0.4, 0.3), 0, 0.92, 1.62, 0, 0, 0, true, true);
+
+      // 門口飲料販賣機
+      addShadowMesh(store, new THREE.BoxGeometry(0.68, 1.35, 0.55), makeLowPolyMat(0x0077b6, 0.5, 0.2), -2.55, 0.675, 1.0, 0, 0, 0, true, true);
+      addShadowMesh(store, new THREE.BoxGeometry(0.46, 0.65, 0.08), glassMat, -2.55, 0.88, 1.28, 0, 0, 0, false, false);
+
+      scene.add(store);
+      registerBuildingCollider(x, z, 2.35, 1.85);
+    }
+
+    function createCozyRestaurant(x, y, z, rotY = 0) {
+      const rest = new THREE.Group();
+      rest.position.set(x, y, z);
+      rest.rotation.y = rotY;
+
+      const brickMat = makeLowPolyMat(0xd4a373, 0.82, 0.04);
+      const roofMat = makeLowPolyMat(0x6d597a, 0.75, 0.08);
+      const awningRed = makeLowPolyMat(0xe63946, 0.7, 0.05);
+      const awningWhite = makeLowPolyMat(0xf8f9fa, 0.7, 0.05);
+      const winWarmMat = makeEmissiveMat(0xfff3b0, 0xff9f1c, 0.65, 0.25, 1.0, true);
+
+      // 木質露天平台底座
+      addShadowMesh(rest, new THREE.BoxGeometry(4.8, 0.14, 4.4), makeLowPolyMat(0x8d5524, 0.85, 0.02), 0, 0.07, 0.4, 0, 0, 0, true, true);
+      // 餐廳本體與斜屋頂
+      addShadowMesh(rest, new THREE.BoxGeometry(4.2, 2.4, 2.6), brickMat, 0, 1.34, -0.45, 0, 0, 0, true, true);
+      addShadowMesh(rest, new THREE.BoxGeometry(4.5, 0.55, 2.9), roofMat, 0, 2.8, -0.45, 0, 0, 0, true, true);
+      // 暖光櫥窗
+      addShadowMesh(rest, new THREE.BoxGeometry(1.15, 1.1, 0.14), winWarmMat, -1.1, 1.35, 0.86, 0, 0, 0, false, true);
+      addShadowMesh(rest, new THREE.BoxGeometry(1.15, 1.1, 0.14), winWarmMat, 1.1, 1.35, 0.86, 0, 0, 0, false, true);
+
+      // 紅白條紋遮雨棚
+      for (let i = 0; i < 6; i++) {
+        addShadowMesh(
+          rest,
+          new THREE.BoxGeometry(0.68, 0.12, 1.25),
+          i % 2 === 0 ? awningRed : awningWhite,
+          -1.7 + i * 0.68,
+          2.15,
+          1.35,
+          0.25,
+          0,
+          0,
+          true,
+          true
+        );
+      }
+
+      // 露天雙人餐桌與遮陽傘
+      for (const tx of [-1.25, 1.25]) {
+        addShadowMesh(rest, new THREE.CylinderGeometry(0.45, 0.45, 0.08, 8), awningWhite, tx, 0.72, 1.75, 0, 0, 0, true, true);
+        addShadowMesh(rest, new THREE.CylinderGeometry(0.06, 0.08, 0.65, 6), roofMat, tx, 0.4, 1.75, 0, 0, 0, true, true);
+      }
+
+      scene.add(rest);
+      registerBuildingCollider(x, z, 2.35, 2.15);
+    }
+
+    function createBoutiqueMall(x, y, z, rotY = 0) {
+      const shop = new THREE.Group();
+      shop.position.set(x, y, z);
+      shop.rotation.y = rotY;
+
+      const bodyMat = makeLowPolyMat(0xfde2e4, 0.72, 0.08);
+      const trimMat = makeLowPolyMat(0x9b5de5, 0.6, 0.2);
+      const glassMat = makeEmissiveMat(0xcaf0f8, 0xff70a6, 0.5, 0.2, 0.9, true);
+
+      addShadowMesh(shop, new THREE.BoxGeometry(4.4, 3.4, 3.2), bodyMat, 0, 1.7, 0, 0, 0, 0, true, true);
+      addShadowMesh(shop, new THREE.BoxGeometry(4.65, 0.35, 3.45), trimMat, 0, 3.55, 0, 0, 0, 0, true, true);
+      addShadowMesh(shop, new THREE.BoxGeometry(3.4, 1.3, 0.14), glassMat, 0, 1.0, 1.62, 0, 0, 0, false, true);
+      addShadowMesh(shop, new THREE.BoxGeometry(3.4, 0.95, 0.14), glassMat, 0, 2.55, 1.62, 0, 0, 0, false, true);
+
+      scene.add(shop);
+      registerBuildingCollider(x, z, 2.3, 1.75);
+    }
+
+    // 平面精緻停車場（白線停車格、黃黑輪擋、自動繳費亭與靜態展示車）
+    function createParkingLot(x, y, z, rotY = 0) {
+      const lot = new THREE.Group();
+      lot.position.set(x, y, z);
+      lot.rotation.y = rotY;
+
+      const asphaltMat = makeLowPolyMat(0x343a40, 0.88, 0.05);
+      const lineMat = makeLowPolyMat(0xf8f9fa, 0.75, 0.02);
+      const yellowMat = makeLowPolyMat(0xffbe0b, 0.65, 0.1);
+      const boothMat = makeLowPolyMat(0x0077b6, 0.55, 0.2);
+
+      // 停車場柏油鋪面
+      addShadowMesh(lot, new THREE.BoxGeometry(5.6, 0.04, 4.4), asphaltMat, 0, 0.02, 0, 0, 0, 0, false, true);
+
+      // 3 個停車格白線與輪擋
+      for (let i = 0; i < 4; i++) {
+        const lx = -2.25 + i * 1.5;
+        addShadowMesh(lot, new THREE.BoxGeometry(0.1, 0.02, 2.6), lineMat, lx, 0.045, -0.5, 0, 0, 0, false, true);
+      }
+      for (let s = 0; s < 3; s++) {
+        const sx = -1.5 + s * 1.5;
+        addShadowMesh(lot, new THREE.BoxGeometry(0.95, 0.1, 0.16), yellowMat, sx, 0.08, -1.55, 0, 0, 0, true, true);
+      }
+
+      // 停放 2 台展示小汽車
+      const parkedCar1 = createCarMesh(0x48cae4);
+      parkedCar1.scale.setScalar(0.84);
+      parkedCar1.position.set(-1.5, 0.04, -0.35);
+      lot.add(parkedCar1);
+
+      const parkedCar2 = createCarMesh(0xf48c06);
+      parkedCar2.scale.setScalar(0.84);
+      parkedCar2.position.set(1.5, 0.04, -0.35);
+      lot.add(parkedCar2);
+
+      // 出口自動繳費機與柵欄
+      addShadowMesh(lot, new THREE.BoxGeometry(0.55, 1.25, 0.55), boothMat, 2.25, 0.65, 1.55, 0, 0, 0, true, true);
+      addShadowMesh(lot, new THREE.BoxGeometry(1.6, 0.08, 0.08), yellowMat, 1.25, 0.95, 1.55, 0, 0, 0.25, true, true);
+
+      scene.add(lot);
+      registerBuildingCollider(x, z, 2.75, 2.15);
+    }
+
+    // 公車候車亭裝飾
+    function createBusStopShelter(x, y, z, rotY = 0) {
+      const stop = new THREE.Group();
+      stop.position.set(x, y, z);
+      stop.rotation.y = rotY;
+
+      const metalMat = makeLowPolyMat(0x2b2d42, 0.5, 0.4);
+      const glassMat = makeEmissiveMat(0xcaf0f8, 0x90e0ef, 0.35, 0.15, 0.75, true);
+      const signBlue = makeLowPolyMat(0x1d63b8, 0.6, 0.2);
+
+      addShadowMesh(stop, new THREE.BoxGeometry(2.4, 0.12, 1.0), metalMat, 0, 2.15, 0, 0, 0, 0, true, true);
+      addShadowMesh(stop, new THREE.BoxGeometry(2.2, 1.85, 0.08), glassMat, 0, 1.15, -0.4, 0, 0, 0, false, true);
+      addShadowMesh(stop, new THREE.CylinderGeometry(0.06, 0.06, 2.15, 6), metalMat, -1.05, 1.075, -0.4, 0, 0, 0, true, true);
+      addShadowMesh(stop, new THREE.CylinderGeometry(0.06, 0.06, 2.15, 6), metalMat, 1.05, 1.075, -0.4, 0, 0, 0, true, true);
+      addShadowMesh(stop, new THREE.BoxGeometry(1.6, 0.14, 0.45), makeLowPolyMat(0xc87d4b, 0.8, 0), 0, 0.48, -0.1, 0, 0, 0, true, true);
+      // 公車站牌
+      addShadowMesh(stop, new THREE.CylinderGeometry(0.05, 0.07, 2.3, 6), metalMat, 1.45, 1.15, 0.2, 0, 0, 0, true, true);
+      addShadowMesh(stop, new THREE.BoxGeometry(0.42, 0.55, 0.08), signBlue, 1.45, 2.05, 0.2, 0, 0, 0, true, true);
+
+      scene.add(stop);
     }
 
     function createApartmentTower(x, y, z, rotY = 0, wallColor = 0xf4f1de, trimColor = 0x3d405b) {
@@ -864,7 +1347,7 @@
       const totalH = floors * floorH;
       const wallMat = makeLowPolyMat(wallColor, 0.8, 0.05);
       const trimMat = makeLowPolyMat(trimColor, 0.72, 0.15);
-      const winMat = makeEmissiveMat(0x90e0ef, 0xffe66d, 0.35, 0.25);
+      const winMat = makeEmissiveMat(0x90e0ef, 0xffe66d, 0.45, 0.25, 1.0, true);
 
       addShadowMesh(tower, new THREE.BoxGeometry(4.4, totalH, 3.8), wallMat, 0, totalH * 0.5, 0, 0, 0, 0, true, true);
       addShadowMesh(tower, new THREE.BoxGeometry(4.75, 0.36, 4.15), trimMat, 0, totalH + 0.18, 0, 0, 0, 0, true, true);
@@ -876,6 +1359,7 @@
         }
       }
       scene.add(tower);
+      registerBuildingCollider(x, z, 2.25, 2.15);
     }
 
     function createPlayerCabinHome(x, y, z, rotY = 0) {
@@ -885,15 +1369,24 @@
       const wallMat = makeLowPolyMat(0xb07d4f, 0.85, 0.02);
       const trimMat = makeLowPolyMat(0x7f5539, 0.85, 0.02);
       const roofMat = makeLowPolyMat(0xd62828, 0.75, 0.05);
-      const winMat = makeEmissiveMat(0xfff3b0, 0xffb703, 0.7, 0.3);
+      const winMat = makeEmissiveMat(0xfff3b0, 0xffb703, 0.75, 0.3, 1.0, true);
 
-      addShadowMesh(cabin, new THREE.BoxGeometry(3.8, 2.2, 3.2), wallMat, 0, 1.1, 0, 0, 0, 0, true, true);
-      addShadowMesh(cabin, new THREE.BoxGeometry(4.3, 0.75, 3.7), roofMat, 0, 2.55, 0, 0, 0, 0, true, true);
-      addShadowMesh(cabin, new THREE.BoxGeometry(2.9, 0.65, 2.5), roofMat, 0, 3.18, 0, 0, 0, 0, true, true);
-      addShadowMesh(cabin, new THREE.BoxGeometry(0.78, 1.3, 0.18), trimMat, 0, 0.65, 1.62, 0, 0, 0, true, true);
-      addShadowMesh(cabin, new THREE.BoxGeometry(0.74, 0.66, 0.16), winMat, -1.15, 1.32, 1.62, 0, 0, 0, false, true);
-      addShadowMesh(cabin, new THREE.BoxGeometry(0.74, 0.66, 0.16), winMat, 1.15, 1.32, 1.62, 0, 0, 0, false, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(3.6, 2.1, 3.0), wallMat, 0, 1.05, 0, 0, 0, 0, true, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(4.1, 0.72, 3.5), roofMat, 0, 2.42, 0, 0, 0, 0, true, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(2.7, 0.6, 2.3), roofMat, 0, 3.02, 0, 0, 0, 0, true, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(0.74, 1.25, 0.18), trimMat, 0, 0.625, 1.52, 0, 0, 0, true, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(0.7, 0.62, 0.16), winMat, -1.08, 1.26, 1.52, 0, 0, 0, false, true);
+      addShadowMesh(cabin, new THREE.BoxGeometry(0.7, 0.62, 0.16), winMat, 1.08, 1.26, 1.52, 0, 0, 0, false, true);
+
+      // 小木屋門口暖光壁燈
+      const cabinLight = new THREE.PointLight(0xffb703, 0, 11, 1.6);
+      cabinLight.position.set(0, 2.1, 2.1);
+      cabinLight.userData = { maxIntensity: 1.35 };
+      cabin.add(cabinLight);
+      streetPointLights.push(cabinLight);
+
       scene.add(cabin);
+      registerBuildingCollider(x, z, 1.9, 1.65);
     }
 
     function createSchoolBuilding(x, y, z, rotY = 0) {
@@ -903,17 +1396,18 @@
       const wallMat = makeLowPolyMat(0xfefae0, 0.82, 0.02);
       const roofMat = makeLowPolyMat(0x457b9d, 0.75, 0.08);
       const towerMat = makeLowPolyMat(0xe9c46a, 0.78, 0.05);
-      const winMat = makeLowPolyMat(0x90e0ef, 0.35, 0.2);
+      const winMat = makeEmissiveMat(0x90e0ef, 0xffe66d, 0.4, 0.2, 1.0, true);
 
-      addShadowMesh(school, new THREE.BoxGeometry(5.6, 3.2, 3.4), wallMat, 0, 1.6, 0, 0, 0, 0, true, true);
-      addShadowMesh(school, new THREE.BoxGeometry(5.9, 0.45, 3.7), roofMat, 0, 3.35, 0, 0, 0, 0, true, true);
-      addShadowMesh(school, new THREE.BoxGeometry(1.65, 1.65, 1.65), towerMat, 0, 4.35, 0.35, 0, 0, 0, true, true);
-      addShadowMesh(school, new THREE.ConeGeometry(1.25, 1.35, 4), roofMat, 0, 5.8, 0.35, 0, Math.PI * 0.25, 0, true, true);
-      for (const wx of [-1.9, -1.0, 1.0, 1.9]) {
-        addShadowMesh(school, new THREE.BoxGeometry(0.62, 0.58, 0.14), winMat, wx, 1.15, 1.72, 0, 0, 0, false, true);
-        addShadowMesh(school, new THREE.BoxGeometry(0.62, 0.58, 0.14), winMat, wx, 2.35, 1.72, 0, 0, 0, false, true);
+      addShadowMesh(school, new THREE.BoxGeometry(5.2, 3.1, 3.2), wallMat, 0, 1.55, 0, 0, 0, 0, true, true);
+      addShadowMesh(school, new THREE.BoxGeometry(5.5, 0.42, 3.5), roofMat, 0, 3.25, 0, 0, 0, 0, true, true);
+      addShadowMesh(school, new THREE.BoxGeometry(1.55, 1.55, 1.55), towerMat, 0, 4.2, 0.32, 0, 0, 0, true, true);
+      addShadowMesh(school, new THREE.ConeGeometry(1.18, 1.3, 4), roofMat, 0, 5.55, 0.32, 0, Math.PI * 0.25, 0, true, true);
+      for (const wx of [-1.75, -0.9, 0.9, 1.75]) {
+        addShadowMesh(school, new THREE.BoxGeometry(0.58, 0.54, 0.14), winMat, wx, 1.1, 1.62, 0, 0, 0, false, true);
+        addShadowMesh(school, new THREE.BoxGeometry(0.58, 0.54, 0.14), winMat, wx, 2.25, 1.62, 0, 0, 0, false, true);
       }
       scene.add(school);
+      registerBuildingCollider(x, z, 2.45, 2.15);
     }
 
     function createHouse(x, y, z, rotY = 0, wallColor = 0xf7ede2, roofColor = 0xe07a5f) {
@@ -923,7 +1417,7 @@
       const wallMat = makeLowPolyMat(wallColor, 0.82, 0.0);
       const roofMat = makeLowPolyMat(roofColor, 0.78, 0.05);
       const doorMat = makeLowPolyMat(0x7f4f24, 0.8, 0.0);
-      const winMat = makeLowPolyMat(0x90e0ef, 0.35, 0.2);
+      const winMat = makeEmissiveMat(0x90e0ef, 0xffe66d, 0.4, 0.2, 1.0, true);
 
       addShadowMesh(house, new THREE.BoxGeometry(3.4, 2.1, 2.8), wallMat, 0, 1.05, 0, 0, 0, 0, true, true);
       addShadowMesh(house, new THREE.BoxGeometry(3.8, 0.75, 3.2), roofMat, 0, 2.45, 0, 0, 0, 0, true, true);
@@ -932,6 +1426,7 @@
       addShadowMesh(house, new THREE.BoxGeometry(0.68, 0.58, 0.16), winMat, -1.02, 1.22, 1.42, 0, 0, 0, false, true);
       addShadowMesh(house, new THREE.BoxGeometry(0.68, 0.58, 0.16), winMat, 1.02, 1.22, 1.42, 0, 0, 0, false, true);
       scene.add(house);
+      registerBuildingCollider(x, z, 1.85, 1.65);
     }
 
     function createLowPolyTree(x, y, z, scale = 1, useOrangeFoliage = false) {
@@ -970,16 +1465,33 @@
       scene.add(b);
     }
 
-    function createStreetLamp(x, y, z, rotY = 0) {
+    // 精緻鑄鐵路燈（夜晚會自動亮起暖黃光並投射點光源照亮街道）
+    function createStreetLamp(x, y, z, rotY = 0, withRealLight = false) {
       const lamp = new THREE.Group();
       lamp.position.set(x, y, z);
       lamp.rotation.y = rotY;
-      const poleMat = makeLowPolyMat(0x3b424c, 0.55, 0.4);
-      const bulbMat = makeEmissiveMat(0xfff3a1, 0xffd166, 0.75, 0.3);
-      addShadowMesh(lamp, new THREE.CylinderGeometry(0.26, 0.34, 0.28, 6), poleMat, 0, 0.14, 0, 0, 0, 0, true, true);
-      addShadowMesh(lamp, new THREE.CylinderGeometry(0.09, 0.13, 3.4, 7), poleMat, 0, 1.84, 0, 0, 0, 0, true, true);
-      addShadowMesh(lamp, new THREE.BoxGeometry(1.0, 0.13, 0.16), poleMat, 0.38, 3.55, 0, 0, 0, 0, true, true);
-      addShadowMesh(lamp, new THREE.BoxGeometry(0.42, 0.15, 0.3), bulbMat, 0.78, 3.46, 0, 0, 0, 0, true, false);
+      const poleMat = makeLowPolyMat(0x2b303a, 0.45, 0.45);
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: 0xfff3a1,
+        emissive: 0xffb703,
+        emissiveIntensity: 0.2,
+        roughness: 0.25,
+        flatShading: true
+      });
+      streetLampBulbs.push(bulbMat);
+
+      addShadowMesh(lamp, new THREE.CylinderGeometry(0.28, 0.38, 0.3, 6), poleMat, 0, 0.15, 0, 0, 0, 0, true, true);
+      addShadowMesh(lamp, new THREE.CylinderGeometry(0.09, 0.14, 3.55, 7), poleMat, 0, 1.9, 0, 0, 0, 0, true, true);
+      addShadowMesh(lamp, new THREE.BoxGeometry(1.05, 0.13, 0.16), poleMat, 0.4, 3.68, 0, 0, 0, 0, true, true);
+      addShadowMesh(lamp, new THREE.CylinderGeometry(0.24, 0.18, 0.28, 6), bulbMat, 0.82, 3.5, 0, 0, 0, 0, false, false);
+
+      if (withRealLight) {
+        const ptLight = new THREE.PointLight(0xffca3a, 0, 18, 1.5);
+        ptLight.position.set(0.82, 3.25, 0);
+        ptLight.userData = { maxIntensity: 1.65 };
+        lamp.add(ptLight);
+        streetPointLights.push(ptLight);
+      }
       scene.add(lamp);
     }
 
@@ -1002,9 +1514,12 @@
       const bodyMat = makeLowPolyMat(bodyColor, 0.45, 0.25);
       const cabinMat = makeLowPolyMat(0xdaf4fc, 0.25, 0.3);
       const wheelMat = makeLowPolyMat(0x222629, 0.85, 0.1);
+      const headLightMat = makeEmissiveMat(0xfff3b0, 0xffd166, 0.5, 0.2, 1.0, true);
 
       addShadowMesh(car, new THREE.BoxGeometry(1.6, 0.52, 3.0), bodyMat, 0, 0.52, 0, 0, 0, 0, true, true);
       addShadowMesh(car, new THREE.BoxGeometry(1.34, 0.48, 1.65), cabinMat, 0, 0.98, -0.15, 0, 0, 0, true, true);
+      addShadowMesh(car, new THREE.BoxGeometry(0.28, 0.16, 0.08), headLightMat, -0.52, 0.56, 1.51, 0, 0, 0, false, false);
+      addShadowMesh(car, new THREE.BoxGeometry(0.28, 0.16, 0.08), headLightMat, 0.52, 0.56, 1.51, 0, 0, 0, false, false);
 
       const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 8);
       for (const [wx, wy, wz] of [[-0.82, 0.32, 0.95], [0.82, 0.32, 0.95], [-0.82, 0.32, -0.95], [0.82, 0.32, -0.95]]) {
@@ -1017,7 +1532,7 @@
       const moto = new THREE.Group();
       const bodyMat = makeLowPolyMat(bodyColor, 0.5, 0.2);
       const darkMat = makeLowPolyMat(0x252a34, 0.75, 0.2);
-      const headMat = makeEmissiveMat(0xfff3b0, 0xffd166, 0.5, 0.3);
+      const headMat = makeEmissiveMat(0xfff3b0, 0xffd166, 0.65, 0.3, 1.0, true);
 
       const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 8);
       addShadowMesh(moto, wheelGeo, darkMat, 0, 0.26, 0.62, 0, 0, Math.PI * 0.5, true, true);
@@ -1033,13 +1548,21 @@
       const deco = new THREE.Group();
       deco.position.set(x, y, z);
       if (kind === "planter") {
-        addShadowMesh(deco, new THREE.BoxGeometry(1.25, 0.42, 0.85), makeLowPolyMat(0xd99b66, 0.85, 0.0), 0, 0.21, 0, 0, 0, 0, true, true);
-        addShadowMesh(deco, new THREE.IcosahedronGeometry(0.34, 1), makeLowPolyMat(0x52b788, 0.8, 0.0), -0.24, 0.72, 0, 0, 0, 0, true, true);
-        addShadowMesh(deco, new THREE.SphereGeometry(0.2, 7, 6), makeLowPolyMat(0xff758f, 0.75, 0.0), 0.26, 0.58, 0.08, 0, 0, 0, true, true);
+        // 多層次花草灌木箱（粉紅、金黃、薰衣草花叢）
+        addShadowMesh(deco, new THREE.BoxGeometry(1.45, 0.42, 0.9), makeLowPolyMat(0xd99b66, 0.85, 0.0), 0, 0.21, 0, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.IcosahedronGeometry(0.36, 1), makeLowPolyMat(0x52b788, 0.8, 0.0), -0.35, 0.62, 0, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.IcosahedronGeometry(0.3, 1), makeLowPolyMat(0x40916c, 0.8, 0.0), 0.28, 0.58, -0.05, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.SphereGeometry(0.18, 7, 6), makeLowPolyMat(0xff758f, 0.75, 0.0), -0.1, 0.78, 0.15, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.SphereGeometry(0.16, 7, 6), makeLowPolyMat(0xffd166, 0.75, 0.0), 0.42, 0.72, 0.12, 0, 0, 0, true, true);
       } else if (kind === "hydrant") {
         const m = makeLowPolyMat(0xe63946, 0.55, 0.2);
         addShadowMesh(deco, new THREE.CylinderGeometry(0.18, 0.22, 0.68, 8), m, 0, 0.34, 0, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.SphereGeometry(0.19, 8, 6), m, 0, 0.68, 0, 0, 0, 0, true, true);
         addShadowMesh(deco, new THREE.BoxGeometry(0.54, 0.13, 0.15), m, 0, 0.48, 0, 0, 0, 0, true, true);
+      } else if (kind === "mailbox") {
+        const boxGreen = makeLowPolyMat(0x2b9348, 0.6, 0.2);
+        addShadowMesh(deco, new THREE.CylinderGeometry(0.08, 0.1, 0.75, 6), makeLowPolyMat(0x343a40, 0.6, 0.3), 0, 0.375, 0, 0, 0, 0, true, true);
+        addShadowMesh(deco, new THREE.BoxGeometry(0.45, 0.52, 0.38), boxGreen, 0, 0.92, 0, 0, 0, 0, true, true);
       } else {
         addShadowMesh(deco, new THREE.CylinderGeometry(0.24, 0.2, 0.7, 7), makeLowPolyMat(0x457b9d, 0.65, 0.15), 0, 0.35, 0, 0, 0, 0, true, true);
       }
@@ -1049,64 +1572,98 @@
     function populatePlatformsAndStreets() {
       const houseColors = [0xf7ede2, 0xfff1d0, 0xe8f4f8, 0xfde2e4, 0xedf6f9];
       const roofColors = [0xe07a5f, 0x3d5a80, 0x8d99ae, 0xf28482, 0x588157];
-      const towerWallColors = [0xf4f1de, 0xe8eef2, 0xf7ede2, 0xedf2f4];
-      const towerTrimColors = [0x3d405b, 0x2b5876, 0x6d597a, 0x355070];
+      const towerWallColors = [0xf4f1de, 0xe8eef2, 0xf7ede2];
+      const towerTrimColors = [0x3d405b, 0x2b5876, 0x6d597a];
       let colorIdx = 0;
 
-      const slots = [];
-      for (let gx = 0; gx < 3; gx++) {
-        for (let gz = 0; gz < 3; gz++) {
-          if (!(gx === 1 && gz === 1)) slots.push({ gx, gz });
-        }
-      }
-      for (let i = slots.length - 1; i > 0; i--) {
-        const j = floor(random(i + 1));
-        [slots[i], slots[j]] = [slots[j], slots[i]];
-      }
+      // 8 個外圍大平台配置多樣化建築：學校、3棟7層大樓、便利商店、特色餐廳、精品商場、停車場
+      const outerConfigs = [
+        { gx: 0, gz: 0, type: "school" },
+        { gx: 1, gz: 0, type: "convenience" },
+        { gx: 2, gz: 0, type: "tower0" },
+        { gx: 0, gz: 1, type: "restaurant" },
+        { gx: 2, gz: 1, type: "parking" },
+        { gx: 0, gz: 2, type: "tower1" },
+        { gx: 1, gz: 2, type: "boutique" },
+        { gx: 2, gz: 2, type: "tower2" }
+      ];
 
-      const specialMap = new Map([
-        ["1,1", "cabin"],
-        [`${slots[0].gx},${slots[0].gz}`, "school"],
-        [`${slots[1].gx},${slots[1].gz}`, "tower0"],
-        [`${slots[2].gx},${slots[2].gz}`, "tower1"],
-        [`${slots[3].gx},${slots[3].gz}`, "tower2"]
-      ]);
+      const configMap = new Map();
+      for (const cfg of outerConfigs) {
+        configMap.set(`${cfg.gx},${cfg.gz}`, cfg.type);
+      }
 
       for (let gx = 0; gx < 3; gx++) {
         for (let gz = 0; gz < 3; gz++) {
           const px = platformCoords[gx];
           const pz = platformCoords[gz];
           const py = platformTopY;
-          const slotType = specialMap.get(`${gx},${gz}`) || "default";
 
-          createLowPolyTree(px - 6.1, py, pz - 6.1, 0.95, (gx + gz) % 2 === 1);
-          createLowPolyTree(px + 6.1, py, pz + 6.1, 0.9, (gx * 2 + gz) % 3 === 0);
+          // 中央平台 (1,1)：保留主角小木屋於西南角，中心點已有地標噴泉
+          if (gx === 1 && gz === 1) {
+            createPlayerCabinHome(px - 4.8, py, pz + 4.8, Math.PI * 0.25);
+            playerSpawnPos.set(px - 3.2, py, pz + 6.4);
+            createBench(px + 4.8, py, pz - 4.8, -Math.PI * 0.25);
+            createStreetDecoration(px + 4.8, py, pz + 4.8, "planter");
+            createStreetDecoration(px - 4.8, py, pz - 4.8, "planter");
+            createStreetLamp(px + 3.4, py, pz + 6.4, Math.PI, true);
+            createStreetLamp(px - 3.4, py, pz - 6.4, 0, true);
+            continue;
+          }
 
-          if (slotType === "cabin") {
-            createPlayerCabinHome(px - 4.6, py, pz + 4.4, 0);
-            playerSpawnPos.set(px - 4.6, py, pz + 7.1);
-            createBench(px + 5.2, py, pz - 4.8, -Math.PI * 0.25);
-            createStreetLamp(px + 3.4, py, pz + 6.3, Math.PI);
-          } else if (slotType === "school") {
-            createSchoolBuilding(px - 4.5, py, pz + 4.5, Math.PI * 0.25);
-            createBench(px + 5.0, py, pz - 4.6, -Math.PI * 0.25);
-            createStreetLamp(px + 3.5, py, pz + 6.2, Math.PI);
+          const slotType = configMap.get(`${gx},${gz}`) || "house";
+
+          // 平台角落綠樹與花草
+          createLowPolyTree(px - 6.2, py, pz - 6.2, 0.95, (gx + gz) % 2 === 1);
+          createLowPolyTree(px + 6.2, py, pz + 6.2, 0.9, (gx * 2 + gz) % 3 === 0);
+
+          if (slotType === "school") {
+            createSchoolBuilding(px - 3.8, py, pz + 3.8, Math.PI * 0.25);
+            createBusStopShelter(px + 4.5, py, pz - 5.2, -Math.PI * 0.25);
+            createStreetLamp(px + 5.8, py, pz + 3.2, Math.PI, true);
+          } else if (slotType === "convenience") {
+            createConvenienceStore(px, py, pz + 4.2, Math.PI);
+            createStreetDecoration(px - 4.5, py, pz - 4.8, "planter");
+            createStreetDecoration(px + 4.5, py, pz - 4.8, "mailbox");
+            createStreetLamp(px + 5.8, py, pz + 4.8, Math.PI, true);
+          } else if (slotType === "restaurant") {
+            createCozyRestaurant(px + 4.0, py, pz, -Math.PI * 0.5);
+            createBench(px - 4.8, py, pz + 4.2, Math.PI * 0.25);
+            createStreetDecoration(px - 4.6, py, pz - 4.2, "planter");
+            createStreetLamp(px + 5.8, py, pz - 5.2, Math.PI, true);
+          } else if (slotType === "parking") {
+            createParkingLot(px - 3.6, py, pz, Math.PI * 0.5);
+            createStreetDecoration(px + 4.8, py, pz - 4.5, "hydrant");
+            createStreetLamp(px - 5.8, py, pz + 5.2, 0, true);
+          } else if (slotType === "boutique") {
+            createBoutiqueMall(px, py, pz - 4.2, 0);
+            createBusStopShelter(px - 4.2, py, pz + 5.2, 0);
+            createStreetDecoration(px + 4.5, py, pz + 4.8, "planter");
+            createStreetLamp(px + 5.8, py, pz - 4.8, Math.PI, true);
           } else if (slotType.startsWith("tower")) {
             const tIdx = parseInt(slotType.replace("tower", ""), 10);
-            createApartmentTower(px - 4.8, py, pz + 4.8, Math.PI * 0.25, towerWallColors[tIdx % towerWallColors.length], towerTrimColors[tIdx % towerTrimColors.length]);
+            createApartmentTower(
+              px - 4.4,
+              py,
+              pz + 4.4,
+              Math.PI * 0.25,
+              towerWallColors[tIdx % towerWallColors.length],
+              towerTrimColors[tIdx % towerTrimColors.length]
+            );
             createStreetDecoration(px + 4.8, py, pz - 4.8, "planter");
-            createStreetLamp(px + 3.4, py, pz + 6.2, Math.PI);
-          } else if ((gx + gz) % 2 === 0) {
-            createHouse(px - 5.1, py, pz + 5.1, Math.PI * 0.5, houseColors[colorIdx % houseColors.length], roofColors[colorIdx % roofColors.length]);
-            colorIdx++;
-            createBench(px + 5.3, py, pz - 4.8, -Math.PI * 0.25);
-            createStreetDecoration(px - 3.6, py, pz - 6.2, "planter");
-            createStreetLamp(px + 3.4, py, pz + 6.4, Math.PI);
+            createBench(px + 4.6, py, pz + 3.2, -Math.PI * 0.5);
+            createStreetLamp(px + 3.4, py, pz + 6.2, Math.PI, true);
           } else {
-            createBench(px - 5.3, py, pz + 4.8, Math.PI * 0.25);
-            createStreetLamp(px + 5.8, py, pz - 3.6, Math.PI);
-            createStreetDecoration(px - 3.6, py, pz + 6.2, (gx + gz) % 4 === 1 ? "hydrant" : "bin");
-            createStreetDecoration(px + 3.8, py, pz - 6.2, "planter");
+            createHouse(
+              px - 4.8,
+              py,
+              pz + 4.8,
+              Math.PI * 0.5,
+              houseColors[colorIdx % houseColors.length],
+              roofColors[colorIdx % roofColors.length]
+            );
+            colorIdx++;
+            createStreetLamp(px + 3.4, py, pz + 6.4, Math.PI, false);
           }
 
           if (gx < 2 && gz < 2) {
@@ -1115,13 +1672,14 @@
         }
       }
 
+      // 外環雙向馬路行駛的汽車與機車（支援 F 駕駛，嚴格限制在灰色馬路上）
       const outerLoopSpecs = [
-        { isMoto: false, color: 0x4ea8de, loopDir: 1, laneRadius: 27.15, progress: 12, speed: 6.4, label: "藍色汽車" },
-        { isMoto: false, color: 0xf4a261, loopDir: 1, laneRadius: 27.15, progress: 118, speed: 6.4, label: "橘色汽車" },
-        { isMoto: false, color: 0x90be6d, loopDir: -1, laneRadius: 24.85, progress: 45, speed: 5.8, label: "綠色汽車" },
-        { isMoto: false, color: 0x9b5de5, loopDir: -1, laneRadius: 24.85, progress: 145, speed: 5.8, label: "紫色汽車" },
-        { isMoto: true, color: 0xff595e, loopDir: 1, laneRadius: 27.15, progress: 65, speed: 8.4, label: "紅色機車" },
-        { isMoto: true, color: 0xffca3a, loopDir: -1, laneRadius: 24.85, progress: 95, speed: 8.6, label: "黃色機車" }
+        { isMoto: false, color: 0x4ea8de, loopDir: 1, laneRadius: 27.2, progress: 12, speed: 6.4, label: "藍色汽車" },
+        { isMoto: false, color: 0xf4a261, loopDir: 1, laneRadius: 27.2, progress: 118, speed: 6.4, label: "橘色汽車" },
+        { isMoto: false, color: 0x90be6d, loopDir: -1, laneRadius: 24.8, progress: 45, speed: 5.8, label: "綠色汽車" },
+        { isMoto: false, color: 0x9b5de5, loopDir: -1, laneRadius: 24.8, progress: 145, speed: 5.8, label: "紫色汽車" },
+        { isMoto: true, color: 0xff595e, loopDir: 1, laneRadius: 27.2, progress: 65, speed: 8.4, label: "紅色機車" },
+        { isMoto: true, color: 0xffca3a, loopDir: -1, laneRadius: 24.8, progress: 95, speed: 8.6, label: "黃色機車" }
       ];
 
       for (let i = 0; i < outerLoopSpecs.length; i++) {
@@ -1135,7 +1693,8 @@
           mesh,
           rotY: 0,
           drivenByPlayer: false,
-          driveSpeed: 0
+          driveSpeed: 0,
+          currentSpeed: spec.speed
         };
         vehicles.push(vObj);
 
@@ -1178,6 +1737,39 @@
       return { x: r - segOffset, z: -r, rotY: -Math.PI * 0.5 };
     }
 
+    // ============================================================================
+    // 【核心修改 2A】嚴格限制車輛（汽車與機車）只能在灰色馬路上行駛
+    // 絕對不能進入 4 大主題商圈內格（[-18,-8] / [8,18]）或撞進建築物/噴泉
+    // ============================================================================
+    function isPointOnDrivableRoad(x, z, vehicleMargin = 0.85) {
+      // 1. 整體城鎮平台外邊界 [-34, 34]
+      const maxOuter = 34.0 - vehicleMargin;
+      if (Math.abs(x) > maxOuter || Math.abs(z) > maxOuter) return false;
+
+      // 2. 禁止進入 4 大主題商圈內格（中心在 [-13, 13]，邊長 10，範圍 [-18,-8] 與 [8,18]）
+      const halfInnerZone = innerVoidSize * 0.5 + vehicleMargin;
+      for (const ix of innerVoidCoords) {
+        for (const iz of innerVoidCoords) {
+          if (Math.abs(x - ix) < halfInnerZone && Math.abs(z - iz) < halfInnerZone) {
+            return false;
+          }
+        }
+      }
+
+      // 3. 禁止撞入任何建築物、停車場、餐廳、便利商店或中央噴泉
+      if (isInsideAnyBuildingCollider(x, z, vehicleMargin)) return false;
+
+      return true;
+    }
+
+    // 行人可走區域（包含全滿版灰色馬路與 4 大主題商圈內格，但不穿過建築物本體）
+    function isPointOnWalkableSurface(x, z) {
+      const maxSpan = 34.0 - 0.35;
+      if (Math.abs(x) > maxSpan || Math.abs(z) > maxSpan) return false;
+      if (isInsideAnyBuildingCollider(x, z, 0.35)) return false;
+      return true;
+    }
+
     function buildConnectedRoadGraph() {
       roadNodes.length = 0;
       const centerGrid = [];
@@ -1185,7 +1777,9 @@
         centerGrid[gx] = [];
         for (let gz = 0; gz < 3; gz++) {
           const idx = roadNodes.length;
-          roadNodes.push({ pos: new THREE.Vector3(platformCoords[gx], platformTopY, platformCoords[gz]), neighbors: [] });
+          // 中央平台避開中心噴泉，改為噴泉外圍交叉點
+          const offsetZ = gx === 1 && gz === 1 ? 3.8 : 0;
+          roadNodes.push({ pos: new THREE.Vector3(platformCoords[gx], platformTopY, platformCoords[gz] + offsetZ), neighbors: [] });
           centerGrid[gx][gz] = idx;
         }
       }
@@ -1203,19 +1797,14 @@
             roadNodes[curr].neighbors.push(down);
             roadNodes[down].neighbors.push(curr);
           }
-          const px = platformCoords[gx], pz = platformCoords[gz];
-          for (const [ox, oz] of [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]]) {
-            const subIdx = roadNodes.length;
-            roadNodes.push({ pos: new THREE.Vector3(px + ox, platformTopY, pz + oz), neighbors: [curr] });
-            roadNodes[curr].neighbors.push(subIdx);
-          }
         }
       }
 
+      // 連接到內四格主題商圈入口
       for (let ix = 0; ix < 2; ix++) {
         for (let iz = 0; iz < 2; iz++) {
           const voidIdx = roadNodes.length;
-          roadNodes.push({ pos: new THREE.Vector3(innerVoidCoords[ix], platformTopY, innerVoidCoords[iz] + 2.8), neighbors: [] });
+          roadNodes.push({ pos: new THREE.Vector3(innerVoidCoords[ix], platformTopY, innerVoidCoords[iz] + 3.2), neighbors: [] });
           for (const pIdx of [centerGrid[ix][iz], centerGrid[ix + 1][iz], centerGrid[ix][iz + 1], centerGrid[ix + 1][iz + 1]]) {
             roadNodes[voidIdx].neighbors.push(pIdx);
             roadNodes[pIdx].neighbors.push(voidIdx);
@@ -1271,6 +1860,17 @@
       addShadowMesh(pivot, new THREE.ConeGeometry(0.28, 0.52, 7), hatMat, 0, 1.88, -0.04, -0.15, 0, 0, true, true);
       const halo = addShadowMesh(pivot, new THREE.OctahedronGeometry(0.12, 0), haloMat, 0, 2.32, 0, 0, 0, 0, false, false);
 
+      // 暈倒時頭頂旋轉小星星特效
+      const dizzyRing = new THREE.Group();
+      dizzyRing.position.set(0, 2.05, 0);
+      dizzyRing.visible = false;
+      const starMat = makeEmissiveMat(0xffd166, 0xff9f1c, 1.2, 0.2);
+      for (let s = 0; s < 3; s++) {
+        const ang = (s / 3) * Math.PI * 2;
+        addShadowMesh(dizzyRing, new THREE.OctahedronGeometry(0.11, 0), starMat, Math.cos(ang) * 0.42, 0, Math.sin(ang) * 0.42, 0, 0, 0, false, false);
+      }
+      rig.add(dizzyRing);
+
       const leftWing = addShadowMesh(pivot, new THREE.BoxGeometry(0.46, 0.26, 0.04), wingMat, -0.28, 1.12, -0.22, 0, 0.45, 0.25, false, false);
       const rightWing = addShadowMesh(pivot, new THREE.BoxGeometry(0.46, 0.26, 0.04), wingMat, 0.28, 1.12, -0.22, 0, -0.45, -0.25, false, false);
 
@@ -1283,39 +1883,13 @@
       scene.add(rig);
 
       playerElf = {
-        rig, pivot, leftLeg, rightLeg, leftArm, rightArm, leftWing, rightWing, halo,
+        rig, pivot, leftLeg, rightLeg, leftArm, rightArm, leftWing, rightWing, halo, dizzyRing,
         speed: 8.8, phase: 0
       };
     }
 
-    function isPointOnWalkableSurface(x, z) {
-      const halfPlat = platformSize * 0.5 - 0.35;
-      const halfRoad = roadWidth * 0.5 - 0.35;
-      const halfVoid = innerVoidSize * 0.5 - 0.25;
-
-      for (let gx = 0; gx < 3; gx++) {
-        for (let gz = 0; gz < 3; gz++) {
-          if (Math.abs(x - platformCoords[gx]) <= halfPlat && Math.abs(z - platformCoords[gz]) <= halfPlat) return true;
-        }
-      }
-      for (let ix = 0; ix < 2; ix++) {
-        for (let iz = 0; iz < 2; iz++) {
-          if (Math.abs(x - innerVoidCoords[ix]) <= halfVoid && Math.abs(z - innerVoidCoords[iz]) <= halfVoid) return true;
-        }
-      }
-      const minSpan = platformCoords[0] - halfPlat;
-      const maxSpan = platformCoords[2] + halfPlat;
-      for (let gx = 0; gx < 3; gx++) {
-        if (Math.abs(x - platformCoords[gx]) <= halfRoad && z >= minSpan && z <= maxSpan) return true;
-      }
-      for (let gz = 0; gz < 3; gz++) {
-        if (Math.abs(z - platformCoords[gz]) <= halfRoad && x >= minSpan && x <= maxSpan) return true;
-      }
-      return false;
-    }
-
     function findNearestInteractable() {
-      if (!playerElf || activeInteraction) return null;
+      if (!playerElf || activeInteraction || playerFaintTimer > 0) return null;
       let best = null;
       let bestDist = 3.2;
 
@@ -1332,7 +1906,7 @@
     }
 
     function tryStartInteraction() {
-      if (activeInteraction) return;
+      if (activeInteraction || playerFaintTimer > 0) return;
       const target = findNearestInteractable();
       if (!target) return;
 
@@ -1377,6 +1951,12 @@
       const promptEl = document.getElementById("interact-prompt");
       const statusEl = document.getElementById("interactStatus");
 
+      if (playerFaintTimer > 0) {
+        if (statusEl) statusEl.innerHTML = `目前狀態：<strong style="color:#d62828">💫 被車撞暈倒中（即將在小木屋復活）</strong>`;
+        if (promptEl) promptEl.style.display = "none";
+        return;
+      }
+
       if (activeInteraction) {
         const modeName =
           activeInteraction.type === "swing"
@@ -1385,7 +1965,7 @@
             ? `正在騎乘${activeInteraction.vehicle.label}`
             : `正在駕駛${activeInteraction.vehicle.label}`;
 
-        if (statusEl) statusEl.innerHTML = `目前狀態：<strong style="color:#0f766e">${modeName}</strong>`;
+        if (statusEl) statusEl.innerHTML = `目前狀態：<strong style="color:#0f766e">${modeName}（限灰色馬路行駛）</strong>`;
         if (promptEl) {
           promptEl.style.display = "block";
           promptEl.innerHTML = `${modeName}中　｜　按 <span class="key-cap">Ctrl</span> 取消／離開`;
@@ -1404,8 +1984,49 @@
       }
     }
 
+    // ============================================================================
+    // 【核心修改 2C】主角被車撞到會暈倒並於 2.5 秒後在中央小木屋復活
+    // ============================================================================
+    function triggerPlayerFaint() {
+      if (playerFaintTimer > 0 || playerInvulnTimer > 0 || activeInteraction) return;
+      playerFaintTimer = 2.5;
+      playerElf.dizzyRing.visible = true;
+      showToastBanner("💥 哎呀！被車輛撞到了！主角暈倒中，即將在中央小木屋復活...", "rgba(214, 40, 40, 0.95)", 2500);
+      updateInteractionHUD();
+    }
+
     function updatePlayerAndInteraction(dt, elapsedSec) {
       if (!playerElf) return;
+
+      if (playerInvulnTimer > 0) {
+        playerInvulnTimer = Math.max(0, playerInvulnTimer - dt);
+        // 復活後短暫無敵閃爍保護
+        playerElf.rig.visible = Math.floor(playerInvulnTimer * 12) % 2 === 0;
+      }
+
+      // 暈倒狀態處理與倒數復活
+      if (playerFaintTimer > 0) {
+        playerFaintTimer -= dt;
+        playerElf.rig.visible = true;
+        playerElf.pivot.rotation.z = Math.PI * 0.5;
+        playerElf.pivot.position.y = 0.28;
+        playerElf.dizzyRing.visible = true;
+        playerElf.dizzyRing.position.y = 0.95;
+        playerElf.dizzyRing.rotation.y += dt * 7.5;
+
+        if (playerFaintTimer <= 0) {
+          playerFaintTimer = 0;
+          playerInvulnTimer = 2.2;
+          playerElf.dizzyRing.visible = false;
+          playerElf.dizzyRing.position.y = 2.05;
+          playerElf.pivot.rotation.set(0, 0, 0);
+          playerElf.pivot.position.set(0, 0, 0);
+          playerElf.rig.position.copy(playerSpawnPos);
+          showToastBanner("🏡 主角已在中央小木屋門口滿血復活！過馬路請小心車輛～", "rgba(19, 115, 51, 0.94)", 2600);
+          updateInteractionHUD();
+        }
+        return;
+      }
 
       const nextNear = findNearestInteractable();
       if (nextNear !== nearbyInteractable) {
@@ -1429,6 +2050,7 @@
         return;
       }
 
+      // 玩家駕駛汽機車：嚴格限制只能在灰色馬路上行駛（不可進入商圈內格與建築）
       if (activeInteraction && (activeInteraction.type === "moto" || activeInteraction.type === "car")) {
         const v = activeInteraction.vehicle;
         playerElf.rig.visible = activeInteraction.type === "moto";
@@ -1457,11 +2079,26 @@
         const step = v.driveSpeed * dt;
         const nx = v.mesh.position.x + fwdX * step;
         const nz = v.mesh.position.z + fwdZ * step;
+        const margin = activeInteraction.type === "moto" ? 0.6 : 1.05;
 
-        if (Math.abs(nx) < 33 && Math.abs(nz) < 33) {
+        let blocked = false;
+        if (isPointOnDrivableRoad(nx, v.mesh.position.z, margin)) {
           v.mesh.position.x = nx;
-          v.mesh.position.z = nz;
+        } else {
+          blocked = true;
         }
+        if (isPointOnDrivableRoad(v.mesh.position.x, nz, margin)) {
+          v.mesh.position.z = nz;
+        } else {
+          blocked = true;
+        }
+
+        if (blocked && Math.abs(v.driveSpeed) > 1.5) {
+          v.driveSpeed *= -0.25;
+          showToastBanner("🚧 汽機車只能在灰色馬路上行駛，不可進入商圈或撞入建築！", "rgba(217, 119, 6, 0.94)", 1600);
+        }
+
+        v.currentSpeed = Math.abs(v.driveSpeed);
         v.mesh.position.y = platformTopY;
         v.mesh.rotation.y = v.rotY;
         return;
@@ -1532,7 +2169,7 @@
       for (let i = 0; i < 10; i++) {
         const [shirt, pants] = walkerPalette[i % walkerPalette.length];
         const parts = createCharacterRig(shirt, pants);
-        const startIdx = (i * 4) % roadNodes.length;
+        const startIdx = (i * 2) % roadNodes.length;
         parts.rig.position.copy(roadNodes[startIdx].pos);
         scene.add(parts.rig);
         const nextIdx = pickConnectedNextNode(startIdx, -1);
@@ -1542,7 +2179,12 @@
           targetIdx: nextIdx,
           targetPos: roadNodes[nextIdx].pos.clone(),
           speed: random(2.3, 3.4),
-          phase: random(TWO_PI)
+          phase: random(TWO_PI),
+          // 被車撞飛物理狀態
+          flying: false,
+          vel: new THREE.Vector3(),
+          spinVel: new THREE.Vector3(),
+          recoverTimer: 0
         });
       }
 
@@ -1555,7 +2197,7 @@
         [0xfb5607, 0x353535]
       ];
 
-      const mainRoadNodeCount = roadNodes.length - 4;
+      const mainRoadNodeCount = 9;
       for (let i = 0; i < 5; i++) {
         const [shirt, pants] = cyclistPalette[i % cyclistPalette.length];
         const rider = createCharacterRig(shirt, pants);
@@ -1571,18 +2213,43 @@
         addShadowMesh(bikeGroup, new THREE.BoxGeometry(0.72, 0.08, 0.08), tireMat, 0, 0.96, 0.48, 0, 0, 0, true, true);
         bikeGroup.add(rider.rig);
 
-        const startIdx = (i * 7 + 1) % mainRoadNodeCount;
+        const startIdx = (i * 2 + 1) % mainRoadNodeCount;
         bikeGroup.position.copy(roadNodes[startIdx].pos);
         scene.add(bikeGroup);
 
         const mainNeighbors = roadNodes[startIdx].neighbors.filter((n) => n < mainRoadNodeCount);
         const nextIdx = mainNeighbors.length > 0 ? mainNeighbors[0] : pickConnectedNextNode(startIdx, -1);
         cyclists.push({
-          group: bikeGroup, rider, frontWheel, rearWheel,
-          prevIdx: startIdx, targetIdx: nextIdx, targetPos: roadNodes[nextIdx].pos.clone(),
-          speed: random(4.6, 6.0), phase: random(TWO_PI), maxAllowedNode: mainRoadNodeCount
+          group: bikeGroup,
+          rider,
+          frontWheel,
+          rearWheel,
+          prevIdx: startIdx,
+          targetIdx: nextIdx,
+          targetPos: roadNodes[nextIdx].pos.clone(),
+          speed: random(4.6, 6.0),
+          phase: random(TWO_PI),
+          maxAllowedNode: mainRoadNodeCount,
+          // 被車撞飛物理狀態
+          flying: false,
+          vel: new THREE.Vector3(),
+          spinVel: new THREE.Vector3(),
+          recoverTimer: 0
         });
       }
+    }
+
+    // 觸發路人或騎士被車撞飛物理抛射
+    function launchEntityIntoAir(entity, posObj, vehicleObj) {
+      if (entity.flying || entity.recoverTimer > 0) return;
+      entity.flying = true;
+      entity.recoverTimer = 2.6;
+      const awayX = posObj.x - vehicleObj.mesh.position.x;
+      const awayZ = posObj.z - vehicleObj.mesh.position.z;
+      const len = Math.hypot(awayX, awayZ) || 1;
+      const pushSpeed = 11.5 + Math.random() * 4.5;
+      entity.vel.set((awayX / len) * pushSpeed, 12.5 + Math.random() * 3.0, (awayZ / len) * pushSpeed);
+      entity.spinVel.set(random(-9, 9), random(-8, 8), random(-9, 9));
     }
 
     function moveEntityTowardPoint(entityObj, currentPos, targetPos, speed, dt) {
@@ -1610,6 +2277,37 @@
 
     function updateWalkers(dt) {
       for (const w of walkers) {
+        // 若正在被車撞飛翻滾中
+        if (w.flying) {
+          w.vel.y -= 28.0 * dt;
+          w.rig.position.addScaledVector(w.vel, dt);
+          w.pivot.rotation.x += w.spinVel.x * dt;
+          w.pivot.rotation.z += w.spinVel.z * dt;
+
+          // 限制在城鎮大平台範圍內落地
+          w.rig.position.x = constrain(w.rig.position.x, -33.2, 33.2);
+          w.rig.position.z = constrain(w.rig.position.z, -33.2, 33.2);
+
+          if (w.rig.position.y <= platformTopY) {
+            w.rig.position.y = platformTopY;
+            w.flying = false;
+            w.pivot.rotation.set(Math.PI * 0.5, 0, 0);
+            w.pivot.position.y = 0.25;
+          }
+          continue;
+        }
+
+        // 落地躺平後恢復站立繼續行走
+        if (w.recoverTimer > 0) {
+          w.recoverTimer -= dt;
+          if (w.recoverTimer <= 0) {
+            w.recoverTimer = 0;
+            w.pivot.rotation.set(0, 0, 0);
+            w.pivot.position.y = 0;
+          }
+          continue;
+        }
+
         if (moveEntityTowardPoint(w.rig, w.rig.position, w.targetPos, w.speed, dt)) {
           const nextIdx = pickConnectedNextNode(w.targetIdx, w.prevIdx);
           w.prevIdx = w.targetIdx;
@@ -1628,6 +2326,31 @@
 
     function updateCyclists(dt) {
       for (const c of cyclists) {
+        if (c.flying) {
+          c.vel.y -= 28.0 * dt;
+          c.group.position.addScaledVector(c.vel, dt);
+          c.group.rotation.x += c.spinVel.x * dt;
+          c.group.rotation.z += c.spinVel.z * dt;
+          c.group.position.x = constrain(c.group.position.x, -33.2, 33.2);
+          c.group.position.z = constrain(c.group.position.z, -33.2, 33.2);
+
+          if (c.group.position.y <= platformTopY) {
+            c.group.position.y = platformTopY;
+            c.flying = false;
+            c.group.rotation.set(0, c.group.rotation.y, Math.PI * 0.5);
+          }
+          continue;
+        }
+
+        if (c.recoverTimer > 0) {
+          c.recoverTimer -= dt;
+          if (c.recoverTimer <= 0) {
+            c.recoverTimer = 0;
+            c.group.rotation.set(0, c.group.rotation.y, 0);
+          }
+          continue;
+        }
+
         if (moveEntityTowardPoint(c.group, c.group.position, c.targetPos, c.speed, dt)) {
           const neighbors = roadNodes[c.targetIdx].neighbors.filter((idx) => idx < c.maxAllowedNode && idx !== c.prevIdx);
           const fallback = roadNodes[c.targetIdx].neighbors.filter((idx) => idx < c.maxAllowedNode);
@@ -1646,14 +2369,48 @@
       }
     }
 
+    // ============================================================================
+    // 【核心修改 2B】車輛移動與碰撞檢測（撞路人飛走、撞主角暈倒小木屋復活）
+    // ============================================================================
     function updateVehicles(dt) {
       for (const v of vehicles) {
-        if (v.drivenByPlayer) continue;
-        v.progress += v.speed * dt;
-        const pose = evaluateOuterLoopTransform(v.laneRadius, v.loopDir, v.progress);
-        v.mesh.position.set(pose.x, platformTopY, pose.z);
-        v.mesh.rotation.y = pose.rotY;
-        v.rotY = pose.rotY;
+        if (!v.drivenByPlayer) {
+          v.progress += v.speed * dt;
+          const pose = evaluateOuterLoopTransform(v.laneRadius, v.loopDir, v.progress);
+          v.mesh.position.set(pose.x, platformTopY, pose.z);
+          v.mesh.rotation.y = pose.rotY;
+          v.rotY = pose.rotY;
+          v.currentSpeed = v.speed;
+        }
+
+        // 當車輛具有行駛速度時，檢查與路人、騎士及主角精靈的碰撞
+        if (v.currentSpeed > 1.2) {
+          const hitRadius = v.isMoto ? 1.25 : 1.75;
+
+          // 1. 檢查撞飛走路路人
+          for (const w of walkers) {
+            const d = Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z);
+            if (d < hitRadius) {
+              launchEntityIntoAir(w, w.rig.position, v);
+            }
+          }
+
+          // 2. 檢查撞飛騎腳踏車路人
+          for (const c of cyclists) {
+            const d = Math.hypot(c.group.position.x - v.mesh.position.x, c.group.position.z - v.mesh.position.z);
+            if (d < hitRadius + 0.15) {
+              launchEntityIntoAir(c, c.group.position, v);
+            }
+          }
+
+          // 3. 檢查撞到主角精靈（非駕駛該車且處於徒步狀態時）
+          if (playerElf && !v.drivenByPlayer && !activeInteraction) {
+            const dp = Math.hypot(playerElf.rig.position.x - v.mesh.position.x, playerElf.rig.position.z - v.mesh.position.z);
+            if (dp < hitRadius) {
+              triggerPlayerFaint();
+            }
+          }
+        }
       }
     }
 

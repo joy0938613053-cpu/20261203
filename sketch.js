@@ -1,573 +1,749 @@
-let scene; // Three.js 3D 場景物件
-let camera; // Three.js 透視攝影機物件
-let renderer; // Three.js WebGL 渲染器物件
-let dirLight; // 平行光源物件，用來投射柔和陰影
-let viewSize = 58; // 控制滾輪縮放的視景大小基準值
-const minViewSize = 24; // 滾輪縮放最小 viewSize（最近距離）
-const maxViewSize = 115; // 滾輪縮放最大 viewSize（最遠距離）
-const camOffsetDir = new THREE.Vector3(0.78, 0.88, 0.78).normalize(); // 右上方斜俯視攝影機方向向量
-const camLookTarget = new THREE.Vector3(0, 1.5, 0); // 攝影機注視的場景中心點
-const platformCoords = [-26, 0, 26]; // 3x3 方形平台在 X 軸與 Z 軸的中心座標
-const platformSize = 16; // 每塊 3x3 方形平台的邊長
-const platformHeight = 2.4; // 每塊方形平台的厚度高度
-const platformBaseY = 0.65; // 方形平台中心點 Y 座標
-const platformTopY = platformBaseY + platformHeight * 0.5; // 方形平台頂面世界 Y 座標
-const roadThickness = 0.28; // 連接平台之間黑白條紋馬路的厚度
-const roadCenterY = platformTopY - roadThickness * 0.5; // 讓馬路頂部平面與九塊平台頂面齊平連結
-const walkers = []; // 儲存所有走路路人物件與移動狀態的陣列
-const cyclists = []; // 儲存所有騎腳踏車路人物件與移動狀態的陣列
-const vehicles = []; // 儲存街道上汽車與機車物件與行駛狀態的陣列
-const trafficLights = []; // 儲存紅綠燈燈號球體以便動態切換亮燈
-const navPoints = []; // 儲存路人與騎腳踏車路人可前往的目標點座標清單
-let lastMillis = 0; // 記錄上一幀的毫秒時間以計算 delta time
+// ============================================================================
+// Three.js + p5.js 3D 低多邊形無縫城鎮（單一大平台＋繁茂街景＋0~180°環視）
+// ============================================================================
+let scene, camera, renderer, dirLight, hemiLight, ready = false;
+let viewSize = 58, yawDeg = 0, pitchDeg = 0, dragging = false, px = 0, py = 0;
+const baseDir = new THREE.Vector3(0.76, 0.88, 0.76).normalize();
+const baseSph = new THREE.Spherical().setFromVector3(baseDir);
+const lookAtPt = new THREE.Vector3(0, 2.2, 0);
 
-function setup() { // p5.js 初始化函式，在程式啟動時執行一次
-  const cnv = createCanvas(windowWidth, windowHeight, WEBGL); // 建立全螢幕 p5 畫布
-  cnv.elt.style.display = "none"; // 隱藏 p5 預設畫布，改由 Three.js 畫布呈現
-  initThreeScene(); // 初始化 Three.js 場景、攝影機、光源與渲染器
-  buildGroundAndPlatforms(); // 建立淺綠色草地與九塊 3x3 方形平台
-  buildRoads(); // 建立連接各平台的黑白條紋長方形馬路
-  populatePlatformsAndStreets(); // 在平台上放置低多邊形建築、樹木、設施與車輛
-  initNavigationPoints(); // 建立路人與騎腳踏車路人互相前往的目標點
-  spawnPedestriansAndCyclists(); // 生成走路路人與騎腳踏車的路人
-  updateCameraFromViewSize(); // 依初始 viewSize 更新透視攝影機位置
-  lastMillis = millis(); // 初始化時間戳記
-} // 結束 setup 函式
+// 單一完整無缺口 68x68x2.6 水泥大平台（頂面統一 Y = 2.6）
+const PLAT_SIZE = 68, PLAT_H = 2.6, TOP_Y = 2.6;
+const gridCoords = [-26, 0, 26], innerCoords = [-13, 13];
+const DAY_SEC = 480;
+let timeOffset = 135, lastMs = 0;
 
-function draw() { // p5.js 每幀繪圖迴圈
-  background(205, 232, 184); // 同步 p5 背景色為柔和淺綠色
-  const now = millis(); // 取得目前經過的毫秒數
-  const dt = min((now - lastMillis) / 1000, 0.05); // 計算秒為單位的經過時間並限制最大值避免跳動
-  lastMillis = now; // 更新上一幀時間戳記
-  updateTrafficLights(now * 0.001); // 依經過秒數更新紅綠燈號誌狀態
-  updateVehicles(dt); // 更新街道上汽車與機車的行駛位置
-  updateWalkers(dt); // 更新走路路人的點對點移動與四肢擺動動畫
-  updateCyclists(dt); // 更新騎腳踏車路人的點對點移動、車輪轉動與踩踏動畫
-  renderer.render(scene, camera); // 使用 Three.js 渲染整個 3D 場景
-} // 結束 draw 函式
+// 幾何體與材質快取池（降低記憶體與渲染負擔）
+const geoPool = new Map(), matPool = new Map();
+const lampBulbs = [], pointLights = [], nightWindows = [];
+const walkers = [], cyclists = [], vehicles = [], trafficLights = [];
+const roadNodes = [], swings = [], colliders = [], drops = [], interactables = [];
+let waterRing = null, player = null, activeAct = null, nearAct = null;
+let faintTimer = 0, invulnTimer = 0;
+const spawnPos = new THREE.Vector3(-3.2, TOP_Y, 6.4);
+const keys = { w: false, a: false, s: false, d: false };
 
-function mouseWheel(event) { // p5.js 滑鼠滾輪事件回呼函式
-  viewSize = constrain(viewSize + event.delta * 0.035, minViewSize, maxViewSize); // 依滾輪滾動量調整 viewSize
-  updateCameraFromViewSize(); // 依據最新的 viewSize 重新計算攝影機距離
-  return false; // 阻止瀏覽器預設滾輪捲動行為
-} // 結束 mouseWheel 函式
+const getGeo = (k, fn) => (geoPool.has(k) ? geoPool.get(k) : geoPool.set(k, fn()).get(k));
+const getMat = (hex, r = 0.78, m = 0.05) => {
+  const k = `m_${hex}_${r}_${m}`;
+  if (!matPool.has(k)) matPool.set(k, new THREE.MeshStandardMaterial({ color: hex, roughness: r, metalness: m, flatShading: true }));
+  return matPool.get(k);
+};
+const getGlowMat = (hex, emHex, inten = 0.7, op = 1, nightTrack = false) => {
+  const k = `g_${hex}_${emHex}_${inten}_${op}_${nightTrack}`;
+  if (!matPool.has(k)) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: hex, emissive: emHex, emissiveIntensity: inten, roughness: 0.25,
+      transparent: op < 1, opacity: op, flatShading: true
+    });
+    matPool.set(k, mat);
+    if (nightTrack) nightWindows.push({ mat, day: inten * 0.35, night: Math.max(inten, 1.15) });
+  }
+  return matPool.get(k);
+};
+const addMesh = (p, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, cast = true, recv = true) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  m.castShadow = cast; m.receiveShadow = recv;
+  p.add(m); return m;
+};
+const addCollider = (cx, cz, hw, hd) => colliders.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
+const hitCollider = (x, z, mg = 0.4) => colliders.some(b => x >= b.minX - mg && x <= b.maxX + mg && z >= b.minZ - mg && z <= b.maxZ + mg);
 
-function windowResized() { // p5.js 視窗大小改變事件回呼函式
-  resizeCanvas(windowWidth, windowHeight); // 調整 p5 畫布寬高
-  if (camera && renderer) { // 確認攝影機與渲染器皆已建立
-    camera.aspect = windowWidth / windowHeight; // 更新透視攝影機寬高比
-    camera.updateProjectionMatrix(); // 重新計算攝影機投影矩陣
-    renderer.setSize(windowWidth, windowHeight); // 更新 Three.js 渲染器像素尺寸
-  } // 結束條件判斷
-} // 結束 windowResized 函式
+function setup() {
+  const cnv = createCanvas(windowWidth, windowHeight);
+  cnv.elt.style.display = "none";
+  initWorld();
+}
 
-function initThreeScene() { // 初始化 Three.js 場景、攝影機、光源與陰影設定
-  scene = new THREE.Scene(); // 建立 Three.js 場景物件
-  scene.background = new THREE.Color(0xcbe8b8); // 設定 3D 背景為柔和淺綠色
-  scene.fog = new THREE.Fog(0xcbe8b8, 95, 220); // 加入柔和霧氣增加遠景層次感
-  camera = new THREE.PerspectiveCamera(42, windowWidth / windowHeight, 0.5, 350); // 建立透視攝影機
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); // 建立抗鋸齒 WebGL 渲染器
-  renderer.setSize(windowWidth, windowHeight); // 設定渲染器輸出尺寸
-  renderer.setPixelRatio(min(window.devicePixelRatio || 1, 2)); // 限制最高像素比以確保流暢效能
-  renderer.shadowMap.enabled = true; // 啟用陰影貼圖功能
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap; // 設為柔和陰影模式
-  document.body.appendChild(renderer.domElement); // 將 Three.js 畫布掛載到網頁 body
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x97c97c, 0.85); // 建立半球光提供自然環境補光
-  hemiLight.position.set(0, 60, 0); // 設定半球光位置於上方
-  scene.add(hemiLight); // 將半球光加入場景
-  dirLight = new THREE.DirectionalLight(0xfff8e7, 1.45); // 建立平行主光源模擬陽光
-  dirLight.position.set(42, 68, 42); // 將光源置於右上方斜向照射
-  dirLight.castShadow = true; // 啟用平行光投射陰影
-  dirLight.shadow.mapSize.width = 2048; // 設定陰影貼圖寬度解析度
-  dirLight.shadow.mapSize.height = 2048; // 設定陰影貼圖高度解析度
-  dirLight.shadow.camera.near = 10; // 設定陰影攝影機近裁切面
-  dirLight.shadow.camera.far = 180; // 設定陰影攝影機遠裁切面
-  const d = 56; // 設定陰影投射範圍半徑
-  dirLight.shadow.camera.left = -d; // 設定陰影 frustum 左邊界
-  dirLight.shadow.camera.right = d; // 設定陰影 frustum 右邊界
-  dirLight.shadow.camera.top = d; // 設定陰影 frustum 上邊界
-  dirLight.shadow.camera.bottom = -d; // 設定陰影 frustum 下邊界
-  dirLight.shadow.bias = -0.0005; // 減少自我陰影條紋瑕疵
-  dirLight.shadow.normalBias = 0.02; // 依表面法線微調陰影偏移避免破圖
-  scene.add(dirLight); // 將平行光加入場景
-  scene.add(dirLight.target); // 將平行光目標點加入場景
-} // 結束 initThreeScene 函式
+function initWorld() {
+  if (ready || typeof THREE === "undefined") return;
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xcbe8b8);
+  scene.fog = new THREE.Fog(0xcbe8b8, 120, 270);
 
-function updateCameraFromViewSize() { // 依 viewSize 調整透視攝影機距離與右上方斜俯視角度
-  const distance = viewSize * 1.45; // 依 viewSize 換算攝影機與注視點的距離
-  camera.position.copy(camLookTarget).addScaledVector(camOffsetDir, distance); // 設定攝影機在右上方斜俯視位置
-  camera.lookAt(camLookTarget); // 讓攝影機注視場景中心
-} // 結束 updateCameraFromViewSize 函式
+  camera = new THREE.PerspectiveCamera(42, windowWidth / windowHeight, 0.5, 400);
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setSize(windowWidth, windowHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
 
-function makeLowPolyMat(colorHex, roughness = 0.78, metalness = 0.05) { // 建立低多邊形平面著色材質輔助函式
-  return new THREE.MeshStandardMaterial({ // 回傳標準 PBR 材質
-    color: colorHex, // 設定材質顏色
-    roughness: roughness, // 設定表面粗糙度
-    metalness: metalness, // 設定金屬質感
-    flatShading: true // 啟用 flatShading 呈現俐落低多邊形稜角
-  }); // 結束材質物件建立
-} // 結束 makeLowPolyMat 函式
+  hemiLight = new THREE.HemisphereLight(0xffffff, 0x98cf7c, 0.9);
+  hemiLight.position.set(0, 70, 0);
+  scene.add(hemiLight);
 
-function addShadowMesh(parent, geometry, material, x, y, z, rx = 0, ry = 0, rz = 0, cast = true, receive = true) { // 建立並放置 3D 網格的輔助函式
-  const mesh = new THREE.Mesh(geometry, material); // 建立 Mesh 物件
-  mesh.position.set(x, y, z); // 設定網格在父節點中的位置
-  mesh.rotation.set(rx, ry, rz); // 設定網格旋轉角度
-  mesh.castShadow = cast; // 設定是否投射陰影
-  mesh.receiveShadow = receive; // 設定是否接收陰影
-  parent.add(mesh); // 將網格加入父節點
-  return mesh; // 回傳建立好的 Mesh 物件
-} // 結束 addShadowMesh 函式
+  dirLight = new THREE.DirectionalLight(0xfff9eb, 1.38);
+  dirLight.position.set(44, 72, 40);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(1536, 1536);
+  dirLight.shadow.camera.near = 10; dirLight.shadow.camera.far = 190;
+  dirLight.shadow.camera.left = -56; dirLight.shadow.camera.right = 56;
+  dirLight.shadow.camera.top = 56; dirLight.shadow.camera.bottom = -56;
+  dirLight.shadow.bias = -0.0005;
+  scene.add(dirLight);
 
-function buildGroundAndPlatforms() { // 建立地面淺綠色草地與九塊 3x3 方形平台
-  const groundGeo = new THREE.BoxGeometry(140, 1.2, 140); // 建立底下淺綠色大草地幾何體
-  const groundMat = makeLowPolyMat(0xb3e296, 0.9, 0.0); // 建立淺綠色草地材質
-  addShadowMesh(scene, groundGeo, groundMat, 0, -0.6, 0, 0, 0, 0, false, true); // 放置綠色大平台並接收陰影
-  const greenSideMat = makeLowPolyMat(0xa4dc87, 0.85, 0.0); // 建立平台四個側面與底面的淺綠色材質
-  const concreteTopMat = makeLowPolyMat(0x8d939b, 0.85, 0.05); // 建立九塊平台頂面的灰色水泥材質
-  const platGeo = new THREE.BoxGeometry(platformSize, platformHeight, platformSize); // 建立方形平台主體幾何體
-  const topSlabGeo = new THREE.BoxGeometry(platformSize - 0.12, 0.14, platformSize - 0.12); // 建立平台頂面灰色水泥層幾何體
-  for (let gx = 0; gx < 3; gx++) { // 走訪 3 列平台 X 索引
-    for (let gz = 0; gz < 3; gz++) { // 走訪 3 行平台 Z 索引
-      const px = platformCoords[gx]; // 取得目前平台中心 X 座標
-      const pz = platformCoords[gz]; // 取得目前平台中心 Z 座標
-      const platGroup = new THREE.Group(); // 建立單一平台群組
-      platGroup.position.set(px, platformBaseY, pz); // 設定平台位置於綠色草地上方
-      const multiMats = [greenSideMat, greenSideMat, concreteTopMat, greenSideMat, greenSideMat, greenSideMat]; // 右、左、上（灰色水泥）、下、前、後（四側面淺綠）
-      const bodyMesh = new THREE.Mesh(platGeo, multiMats); // 建立平台本體網格
-      bodyMesh.castShadow = true; // 平台投射柔和陰影
-      bodyMesh.receiveShadow = true; // 平台接收陰影
-      platGroup.add(bodyMesh); // 將平台本體加入群組
-      addShadowMesh(platGroup, topSlabGeo, concreteTopMat, 0, platformHeight * 0.5 - 0.04, 0, 0, 0, 0, false, true); // 鋪設頂面灰色水泥層
-      scene.add(platGroup); // 將平台群組加入場景
-    } // 結束 gz 迴圈
-  } // 結束 gx 迴圈
-} // 結束 buildGroundAndPlatforms 函式
+  buildUnifiedPlatformAndRoads();
+  buildInnerZones();
+  buildCentralFountain();
+  populateCityAndLushStreets();
+  buildRoadGraph();
+  spawnNPCs();
+  spawnElf();
+  bindEvents();
+  updateCamera();
+  lastMs = millis();
+  ready = true;
+}
 
-function buildRoads() { // 建立連接各平台的黑白條紋長方形馬路（頂面與平台頂面連結，四側面為灰色水泥）
-  const concreteSideMat = makeLowPolyMat(0x8d939b, 0.85, 0.05); // 建立馬路四側面灰色水泥材質
-  const whiteStripeMat = makeLowPolyMat(0xf8f9fa, 0.75, 0.02); // 建立馬路頂部白色條紋材質
-  const blackStripeMat = makeLowPolyMat(0x1f2428, 0.8, 0.05); // 建立馬路頂部黑色條紋材質
-  for (let gx = 0; gx < 3; gx++) { // 走訪 X 方向平台索引
-    for (let gz = 0; gz < 2; gz++) { // 走訪相鄰 Z 方向平台間隙
-      const zStart = platformCoords[gz] + platformSize * 0.5 - 0.05; // 讓南北向馬路端點緊密銜接平台邊緣
-      const zEnd = platformCoords[gz + 1] - platformSize * 0.5 + 0.05; // 讓南北向馬路另一端緊密銜接相鄰平台
-      const length = zEnd - zStart; // 計算長方形馬路長度
-      const centerZ = (zStart + zEnd) * 0.5; // 計算馬路中心 Z 座標
-      const xPos = platformCoords[gx]; // 取得馬路 X 座標
-      createStripedRoadBlock(xPos, centerZ, 5.4, length, true, concreteSideMat, whiteStripeMat, blackStripeMat); // 建立南北向黑白條紋長方形馬路
-    } // 結束 gz 迴圈
-  } // 結束 gx 迴圈
-  for (let gz = 0; gz < 3; gz++) { // 走訪 Z 方向平台索引
-    for (let gx = 0; gx < 2; gx++) { // 走訪相鄰 X 方向平台間隙
-      const xStart = platformCoords[gx] + platformSize * 0.5 - 0.05; // 讓東西向馬路端點緊密銜接平台邊緣
-      const xEnd = platformCoords[gx + 1] - platformSize * 0.5 + 0.05; // 讓東西向馬路另一端緊密銜接相鄰平台
-      const length = xEnd - xStart; // 計算長方形馬路長度
-      const centerX = (xStart + xEnd) * 0.5; // 計算馬路中心 X 座標
-      const zPos = platformCoords[gz]; // 取得馬路 Z 座標
-      createStripedRoadBlock(centerX, zPos, length, 5.4, false, concreteSideMat, whiteStripeMat, blackStripeMat); // 建立東西向黑白條紋長方形馬路
-    } // 結束 gx 迴圈
-  } // 結束 gz 迴圈
-} // 結束 buildRoads 函式
+function draw() {
+  if (!ready) return;
+  const now = millis();
+  const dt = Math.min((now - lastMs) / 1000, 0.05);
+  lastMs = now;
+  const sec = now * 0.001;
 
-function createStripedRoadBlock(cx, cz, width, depth, alongZ, sideConcreteMat, whiteMat, blackMat) { // 建立單段黑白條紋長方形馬路方塊
-  const roadGroup = new THREE.Group(); // 建立馬路群組
-  roadGroup.position.set(cx, roadCenterY, cz); // 設定馬路高度，使頂面與平台頂面齊平連結
-  const blockGeo = new THREE.BoxGeometry(width, roadThickness, depth); // 建立長方形馬路方塊幾何體
-  const blockMats = [sideConcreteMat, sideConcreteMat, concreteTopMatForRoad(whiteMat), sideConcreteMat, sideConcreteMat, sideConcreteMat]; // 四側面為灰色水泥材質
-  const roadBlock = new THREE.Mesh(blockGeo, blockMats); // 建立馬路長方形方塊網格
-  roadBlock.castShadow = true; // 馬路方塊投射柔和陰影
-  roadBlock.receiveShadow = true; // 馬路方塊接收陰影
-  roadGroup.add(roadBlock); // 將馬路方塊加入群組
-  const stripeCount = 8; // 每段馬路頂部的黑白條紋數量
-  if (alongZ) { // 若馬路沿 Z 軸延伸
-    const stripeLen = (depth - 0.2) / stripeCount; // 計算單一條紋長度
-    const stripeGeo = new THREE.BoxGeometry(width - 0.3, 0.04, stripeLen * 0.9); // 建立條紋方塊幾何體
-    for (let i = 0; i < stripeCount; i++) { // 依序鋪設黑白條紋於頂面
-      const offsetZ = -(depth - 0.2) * 0.5 + stripeLen * (i + 0.5); // 計算條紋 Z 位置
-      const mat = (i % 2 === 0) ? whiteMat : blackMat; // 交替使用白色與黑色條紋材質
-      addShadowMesh(roadGroup, stripeGeo, mat, 0, roadThickness * 0.5 + 0.015, offsetZ, 0, 0, 0, false, true); // 放置頂面黑白條紋
-    } // 結束條紋迴圈
-  } else { // 若馬路沿 X 軸延伸
-    const stripeLen = (width - 0.2) / stripeCount; // 計算單一條紋長度
-    const stripeGeo = new THREE.BoxGeometry(stripeLen * 0.9, 0.04, depth - 0.3); // 建立條紋方塊幾何體
-    for (let i = 0; i < stripeCount; i++) { // 依序鋪設黑白條紋於頂面
-      const offsetX = -(width - 0.2) * 0.5 + stripeLen * (i + 0.5); // 計算條紋 X 位置
-      const mat = (i % 2 === 0) ? whiteMat : blackMat; // 交替使用白色與黑色條紋材質
-      addShadowMesh(roadGroup, stripeGeo, mat, offsetX, roadThickness * 0.5 + 0.015, 0, 0, 0, 0, false, true); // 放置頂面黑白條紋
-    } // 結束條紋迴圈
-  } // 結束方向判斷
-  scene.add(roadGroup); // 將馬路群組加入場景
-} // 結束 createStripedRoadBlock 函式
+  updateDayNight(sec);
+  updateTraffic(sec);
+  updateSwings(sec);
+  updateFountain(dt, sec);
+  updateVehicles(dt);
+  updateWalkers(dt);
+  updateCyclists(dt);
+  updatePlayer(dt, sec);
+  renderer.render(scene, camera);
+}
 
-function concreteTopMatForRoad(fallbackMat) { // 回傳馬路頂面基礎材質
-  return makeLowPolyMat(0x8d939b, 0.85, 0.05) || fallbackMat; // 使用灰色水泥材質作為馬路頂面底色
-} // 結束 concreteTopMatForRoad 函式
+// 1. 單一完整無缺口大平台 + 填滿灰色水泥路廊
+function buildUnifiedPlatformAndRoads() {
+  addMesh(scene, getGeo("gnd", () => new THREE.BoxGeometry(170, 1.2, 170)), getMat(0xb7e89b, 0.9, 0), 0, -0.6, 0, 0, 0, 0, false, true);
 
-function createLowPolyTree(x, y, z, scale = 1, useOrangeFoliage = false) { // 圓柱樹幹支撐 + 多顆大小不同綠色或橘黃色多面體球
-  const tree = new THREE.Group(); // 建立樹木群組
-  tree.position.set(x, y, z); // 設定樹木底部位置於平台表面
-  tree.scale.setScalar(scale); // 設定樹木縮放比例
-  const trunkMat = makeLowPolyMat(0x6f4518, 0.88, 0.0); // 建立明顯咖啡色樹幹材質
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.34, 2.35, 8); // 建立加高且穩固的圓柱樹幹幾何體
-  addShadowMesh(tree, trunkGeo, trunkMat, 0, 1.175, 0, 0, 0, 0, true, true); // 放置圓柱樹幹並讓底部穩固支撐在平台上
-  const foliagePalette = useOrangeFoliage // 依據參數決定使用橘黃色或綠色多面體球
-    ? [0xff9f1c, 0xffbf69, 0xf47920, 0xffd166] // 橘黃色系多面體球色票
-    : [0x2d936c, 0x4ea854, 0x74c652, 0x38b000]; // 綠色系多面體球色票
-  const leafSpecs = [ // 定義多顆大小不同的多面體球樹冠位置與半徑
-    { dx: 0.0, dy: 2.65, dz: 0.0, r: 1.05, cIdx: 0 }, // 頂部主多面體球
-    { dx: 0.68, dy: 2.25, dz: 0.35, r: 0.78, cIdx: 1 }, // 右前側中等大小多面體球
-    { dx: -0.65, dy: 2.3, dz: -0.25, r: 0.82, cIdx: 2 }, // 左後側中等大小多面體球
-    { dx: 0.38, dy: 2.15, dz: -0.58, r: 0.64, cIdx: 3 }, // 右後側較小多面體球
-    { dx: -0.35, dy: 2.1, dz: 0.6, r: 0.56, cIdx: 1 } // 左前側較小多面體球
-  ]; // 結束多面體球規格陣列
-  for (const spec of leafSpecs) { // 逐一建立多面體球樹冠
-    const polyGeo = new THREE.IcosahedronGeometry(spec.r, 1); // 建立低多邊形多面體球幾何體
-    const polyMat = makeLowPolyMat(foliagePalette[spec.cIdx], 0.78, 0.0); // 建立對應多面體球材質
-    addShadowMesh(tree, polyGeo, polyMat, spec.dx, spec.dy, spec.dz, spec.r, spec.cIdx * 0.7, 0.3, true, true); // 放置多面體球並投射陰影
-  } // 結束多面體球迴圈
-  scene.add(tree); // 將樹木加入場景
-  return tree; // 回傳樹木物件
-} // 結束 createLowPolyTree 函式
+  const sideMat = getMat(0x98dc76, 0.85, 0);
+  const topCementMat = getMat(0x646b73, 0.86, 0.04);
+  const platMesh = new THREE.Mesh(
+    getGeo("mainPlat", () => new THREE.BoxGeometry(PLAT_SIZE, PLAT_H, PLAT_SIZE)),
+    [sideMat, sideMat, topCementMat, sideMat, sideMat, sideMat]
+  );
+  platMesh.position.set(0, PLAT_H * 0.5, 0);
+  platMesh.castShadow = true; platMesh.receiveShadow = true;
+  scene.add(platMesh);
 
-function createBench(x, y, z, rotY = 0) { // 用方方塊拼出低多邊形長椅
-  const bench = new THREE.Group(); // 建立長椅群組
-  bench.position.set(x, y, z); // 設定長椅位置
-  bench.rotation.y = rotY; // 設定長椅旋轉角度
-  const woodMat = makeLowPolyMat(0xc87d4b, 0.8, 0.0); // 建立木頭材質
-  const legMat = makeLowPolyMat(0x3a404a, 0.6, 0.3); // 建立椅腳材質
-  addShadowMesh(bench, new THREE.BoxGeometry(2.2, 0.16, 0.75), woodMat, 0, 0.55, 0, 0, 0, 0, true, true); // 放置坐墊方塊
-  addShadowMesh(bench, new THREE.BoxGeometry(2.2, 0.65, 0.14), woodMat, 0, 0.95, -0.3, -0.15, 0, 0, true, true); // 放置椅背方塊
-  addShadowMesh(bench, new THREE.BoxGeometry(0.16, 0.55, 0.68), legMat, -0.92, 0.275, 0, 0, 0, 0, true, true); // 放置左側椅腳方塊
-  addShadowMesh(bench, new THREE.BoxGeometry(0.16, 0.55, 0.68), legMat, 0.92, 0.275, 0, 0, 0, 0, true, true); // 放置右側椅腳方塊
-  scene.add(bench); // 將長椅加入場景
-} // 結束 createBench 函式
+  const blockGeo = getGeo("blkTile", () => new THREE.BoxGeometry(16, 0.02, 16));
+  const blockMat = getMat(0x525860, 0.88, 0.04);
+  for (const gx of gridCoords) {
+    for (const gz of gridCoords) addMesh(scene, blockGeo, blockMat, gx, TOP_Y + 0.01, gz, 0, 0, 0, false, true);
+  }
 
-function createStreetLamp(x, y, z, rotY = 0) { // 用圓柱與方方塊拼出低多邊形路燈
-  const lamp = new THREE.Group(); // 建立路燈群組
-  lamp.position.set(x, y, z); // 設定路燈位置
-  lamp.rotation.y = rotY; // 設定路燈旋轉角度
-  const poleMat = makeLowPolyMat(0x3b424c, 0.55, 0.4); // 建立燈柱材質
-  const bulbMat = new THREE.MeshStandardMaterial({ // 建立發光燈罩材質
-    color: 0xfff3a1, // 暖黃燈色
-    emissive: 0xffd166, // 自發光暖黃色
-    emissiveIntensity: 0.75, // 發光強度
-    roughness: 0.3, // 粗糙度
-    flatShading: true // 低多邊形平面著色
-  }); // 結束燈罩材質建立
-  addShadowMesh(lamp, new THREE.CylinderGeometry(0.28, 0.36, 0.3, 6), poleMat, 0, 0.15, 0, 0, 0, 0, true, true); // 放置底座圓柱
-  addShadowMesh(lamp, new THREE.CylinderGeometry(0.1, 0.14, 3.6, 7), poleMat, 0, 1.95, 0, 0, 0, 0, true, true); // 放置燈柱圓柱
-  addShadowMesh(lamp, new THREE.BoxGeometry(1.1, 0.14, 0.18), poleMat, 0.42, 3.75, 0, 0, 0, 0, true, true); // 放置橫臂方塊
-  addShadowMesh(lamp, new THREE.BoxGeometry(0.45, 0.16, 0.32), bulbMat, 0.85, 3.66, 0, 0, 0, 0, true, false); // 放置發光燈頭方塊
-  scene.add(lamp); // 將路燈加入場景
-} // 結束 createStreetLamp 函式
+  const whiteMat = getMat(0xf8f9fa, 0.75, 0.02), blackMat = getMat(0x1b1f23, 0.82, 0.05), dashMat = getMat(0xadb5bd, 0.8, 0.02);
+  const zStripeZ = getGeo("zStrZ", () => new THREE.BoxGeometry(5.2, 0.025, 1.1));
+  const zStripeX = getGeo("zStrX", () => new THREE.BoxGeometry(1.1, 0.025, 5.2));
+  const dashZ = getGeo("dZ", () => new THREE.BoxGeometry(0.18, 0.02, 1.6));
+  const dashX = getGeo("dX", () => new THREE.BoxGeometry(1.6, 0.02, 0.18));
 
-function createTrafficLight(x, y, z, rotY = 0) { // 用方方塊、圓柱與球拼出低多邊形紅綠燈
-  const tl = new THREE.Group(); // 建立紅綠燈群組
-  tl.position.set(x, y, z); // 設定紅綠燈位置
-  tl.rotation.y = rotY; // 設定紅綠燈朝向
-  const housingMat = makeLowPolyMat(0x2b303a, 0.65, 0.25); // 建立燈箱與燈桿材質
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0xd90429, emissiveIntensity: 0.6, flatShading: true }); // 紅燈球體材質
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xffbe0b, emissive: 0xff9f1c, emissiveIntensity: 0.6, flatShading: true }); // 黃燈球體材質
-  const greenMat = new THREE.MeshStandardMaterial({ color: 0x38b000, emissive: 0x2ec4b6, emissiveIntensity: 0.6, flatShading: true }); // 綠燈球體材質
-  addShadowMesh(tl, new THREE.CylinderGeometry(0.11, 0.14, 3.4, 7), housingMat, 0, 1.7, 0, 0, 0, 0, true, true); // 放置直立燈桿圓柱
-  addShadowMesh(tl, new THREE.BoxGeometry(0.46, 1.25, 0.42), housingMat, 0, 3.1, 0, 0, 0, 0, true, true); // 放置燈箱方塊
-  const redBulb = addShadowMesh(tl, new THREE.SphereGeometry(0.13, 8, 6), redMat, 0, 3.45, 0.22, 0, 0, 0, false, false); // 放置紅燈球體
-  const yellowBulb = addShadowMesh(tl, new THREE.SphereGeometry(0.13, 8, 6), yellowMat, 0, 3.1, 0.22, 0, 0, 0, false, false); // 放置黃燈球體
-  const greenBulb = addShadowMesh(tl, new THREE.SphereGeometry(0.13, 8, 6), greenMat, 0, 2.75, 0.22, 0, 0, 0, false, false); // 放置綠燈球體
-  trafficLights.push({ redBulb, yellowBulb, greenBulb }); // 將紅綠燈燈號存入陣列
-  scene.add(tl); // 將紅綠燈加入場景
-} // 結束 createTrafficLight 函式
+  for (const mid of [-13, 13]) {
+    for (let i = 0; i < 8; i++) {
+      const off = -4.375 + i * 1.25;
+      addMesh(scene, zStripeZ, i % 2 === 0 ? whiteMat : blackMat, 0, TOP_Y + 0.015, mid + off, 0, 0, 0, false, true);
+      addMesh(scene, zStripeX, i % 2 === 0 ? whiteMat : blackMat, mid + off, TOP_Y + 0.015, 0, 0, 0, 0, false, true);
+    }
+    for (const outer of [-26, 26]) {
+      for (const d of [-3, 0, 3]) {
+        addMesh(scene, dashZ, dashMat, outer, TOP_Y + 0.015, mid + d, 0, 0, 0, false, true);
+        addMesh(scene, dashX, dashMat, mid + d, TOP_Y + 0.015, outer, 0, 0, 0, false, true);
+      }
+    }
+  }
+}
 
-function createHouse(x, y, z, rotY = 0, wallColor = 0xf7ede2, roofColor = 0xe07a5f) { // 用方方塊拼出低多邊形房子
-  const house = new THREE.Group(); // 建立房子群組
-  house.position.set(x, y, z); // 設定房子位置
-  house.rotation.y = rotY; // 設定房子朝向
-  const wallMat = makeLowPolyMat(wallColor, 0.82, 0.0); // 建立牆壁材質
-  const roofMat = makeLowPolyMat(roofColor, 0.78, 0.05); // 建立屋頂材質
-  const doorMat = makeLowPolyMat(0x7f4f24, 0.8, 0.0); // 建立門板材質
-  const winMat = makeLowPolyMat(0x90e0ef, 0.35, 0.2); // 建立窗戶材質
-  addShadowMesh(house, new THREE.BoxGeometry(3.8, 2.4, 3.2), wallMat, 0, 1.2, 0, 0, 0, 0, true, true); // 放置主屋身方塊
-  addShadowMesh(house, new THREE.BoxGeometry(4.2, 0.9, 3.6), roofMat, 0, 2.75, 0, 0, 0, 0, true, true); // 放置下層屋頂方塊
-  addShadowMesh(house, new THREE.BoxGeometry(2.8, 0.65, 2.4), roofMat, 0, 3.4, 0, 0, 0, 0, true, true); // 放置上層階梯屋頂方塊
-  addShadowMesh(house, new THREE.BoxGeometry(0.7, 1.25, 0.16), doorMat, 0, 0.625, 1.62, 0, 0, 0, true, true); // 放置大門方塊
-  addShadowMesh(house, new THREE.BoxGeometry(0.75, 0.65, 0.16), winMat, -1.15, 1.35, 1.62, 0, 0, 0, false, true); // 放置左側窗戶方塊
-  addShadowMesh(house, new THREE.BoxGeometry(0.75, 0.65, 0.16), winMat, 1.15, 1.35, 1.62, 0, 0, 0, false, true); // 放置右側窗戶方塊
-  scene.add(house); // 將房子加入場景
-} // 結束 createHouse 函式
+// 2. 內四格主題區（遊樂公園、美食街、百貨大樓、拍貼夾娃娃）
+function buildInnerZones() {
+  const park = new THREE.Group(); park.position.set(-13, TOP_Y, -13);
+  addMesh(park, getGeo("pkLawn", () => new THREE.BoxGeometry(9.4, 0.03, 9.4)), getMat(0x7bc96f, 0.85, 0), 0, 0.015, 0, 0, 0, 0, false, true);
+  const wood = getMat(0x9c6644, 0.8, 0.05);
+  addMesh(park, getGeo("pavBase", () => new THREE.BoxGeometry(2.8, 0.18, 2.8)), getMat(0xe2e8f0, 0.85, 0), -2.3, 0.09, -2.3);
+  for (const px of [-3.4, -1.2]) for (const pz of [-3.4, -1.2]) addMesh(park, getGeo("pavCol", () => new THREE.CylinderGeometry(0.1, 0.12, 2.1, 6)), wood, px, 1.2, pz);
+  addMesh(park, getGeo("pavRoof", () => new THREE.ConeGeometry(2.3, 1.3, 4)), getMat(0xe76f51, 0.72, 0.08), -2.3, 2.9, -2.3, 0, Math.PI * 0.25, 0);
+  addMesh(park, getGeo("slTop", () => new THREE.BoxGeometry(1.2, 0.16, 1.2)), getMat(0x219ebc, 0.65, 0.15), 2.2, 1.45, -2.8);
+  addMesh(park, getGeo("slChute", () => new THREE.BoxGeometry(0.95, 0.12, 2.3)), getMat(0xffb703, 0.45, 0.2), 2.2, 0.78, -1.3, 0.56, 0, 0);
 
-function createCarMesh(bodyColor = 0x4ea8de) { // 用方方塊與圓柱拼出低多邊形汽車模型
-  const car = new THREE.Group(); // 建立汽車群組
-  const bodyMat = makeLowPolyMat(bodyColor, 0.45, 0.25); // 建立車身材質
-  const cabinMat = makeLowPolyMat(0xdaf4fc, 0.25, 0.3); // 建立車窗材質
-  const wheelMat = makeLowPolyMat(0x222629, 0.85, 0.1); // 建立輪胎材質
-  addShadowMesh(car, new THREE.BoxGeometry(1.7, 0.55, 3.2), bodyMat, 0, 0.55, 0, 0, 0, 0, true, true); // 放置車身下半部方塊
-  addShadowMesh(car, new THREE.BoxGeometry(1.42, 0.52, 1.75), cabinMat, 0, 1.05, -0.15, 0, 0, 0, true, true); // 放置車廂玻璃方塊
-  const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 8); // 建立車輪圓柱幾何體
-  const wheelOffsets = [[-0.88, 0.34, 1.0], [0.88, 0.34, 1.0], [-0.88, 0.34, -1.0], [0.88, 0.34, -1.0]]; // 四個車輪相對座標
-  for (const [wx, wy, wz] of wheelOffsets) { // 逐一放置四個車輪
-    addShadowMesh(car, wheelGeo, wheelMat, wx, wy, wz, 0, 0, Math.PI * 0.5, true, true); // 橫放圓柱作為車輪
-  } // 結束車輪迴圈
-  return car; // 回傳汽車群組
-} // 結束 createCarMesh 函式
+  const swGrp = new THREE.Group(); swGrp.position.set(-2.0, 0, 2.2);
+  const teal = getMat(0x2a9d8f, 0.65, 0.2), rope = getMat(0x495057, 0.7, 0.3);
+  addMesh(swGrp, getGeo("swBar", () => new THREE.CylinderGeometry(0.08, 0.08, 3.0, 6)), teal, 0, 2.3, 0, 0, 0, Math.PI * 0.5);
+  for (const sx of [-1.35, 1.35]) {
+    addMesh(swGrp, getGeo("swLeg", () => new THREE.CylinderGeometry(0.07, 0.08, 2.4, 6)), teal, sx, 1.15, -0.5, 0.24, 0, 0);
+    addMesh(swGrp, getGeo("swLeg", () => new THREE.CylinderGeometry(0.07, 0.08, 2.4, 6)), teal, sx, 1.15, 0.5, -0.24, 0, 0);
+  }
+  [-0.6, 0.6].forEach((sx, i) => {
+    const piv = new THREE.Group(); piv.position.set(sx, 2.3, 0);
+    addMesh(piv, getGeo("swRope", () => new THREE.CylinderGeometry(0.02, 0.02, 1.55, 5)), rope, -0.2, -0.78, 0, 0, 0, 0, false, false);
+    addMesh(piv, getGeo("swRope", () => new THREE.CylinderGeometry(0.02, 0.02, 1.55, 5)), rope, 0.2, -0.78, 0, 0, 0, 0, false, false);
+    addMesh(piv, getGeo("swSeat", () => new THREE.BoxGeometry(0.58, 0.1, 0.34)), getMat(0xf4a261, 0.7, 0.1), 0, -1.55, 0);
+    swGrp.add(piv);
+    const entry = { piv, off: i * 1.4, occ: false };
+    swings.push(entry);
+    interactables.push({
+      type: "swing", label: `盪鞦韆（${i === 0 ? "左座" : "右座"}）`, entry,
+      pos: () => piv.localToWorld(new THREE.Vector3(0, -1.5, 0)),
+      exit: () => { const p = piv.localToWorld(new THREE.Vector3(0, -1.5, 1.3)); p.y = TOP_Y; return p; }
+    });
+  });
+  park.add(swGrp); scene.add(park);
 
-function createMotorcycleMesh(bodyColor = 0xff6b6b) { // 用方方塊、圓柱與球拼出低多邊形機車模型
-  const moto = new THREE.Group(); // 建立機車群組
-  const bodyMat = makeLowPolyMat(bodyColor, 0.5, 0.2); // 建立機車車殼材質
-  const darkMat = makeLowPolyMat(0x252a34, 0.75, 0.2); // 建立車架與輪胎材質
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffd166, emissiveIntensity: 0.5, flatShading: true }); // 建立頭燈球體材質
-  const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 8); // 建立前後輪圓柱幾何體
-  addShadowMesh(moto, wheelGeo, darkMat, 0, 0.28, 0.68, 0, 0, Math.PI * 0.5, true, true); // 放置前輪圓柱
-  addShadowMesh(moto, wheelGeo, darkMat, 0, 0.28, -0.68, 0, 0, Math.PI * 0.5, true, true); // 放置後輪圓柱
-  addShadowMesh(moto, new THREE.BoxGeometry(0.36, 0.32, 1.25), bodyMat, 0, 0.55, 0, 0, 0, 0, true, true); // 放置車身方塊
-  addShadowMesh(moto, new THREE.BoxGeometry(0.32, 0.14, 0.55), darkMat, 0, 0.75, -0.25, 0, 0, 0, true, true); // 放置坐墊方塊
-  addShadowMesh(moto, new THREE.BoxGeometry(0.75, 0.08, 0.08), darkMat, 0, 0.92, 0.45, 0, 0, 0, true, true); // 放置車把方塊
-  addShadowMesh(moto, new THREE.SphereGeometry(0.12, 7, 6), headMat, 0, 0.76, 0.65, 0, 0, 0, false, false); // 放置頭燈球體
-  return moto; // 回傳機車群組
-} // 結束 createMotorcycleMesh 函式
+  const mkt = new THREE.Group(); mkt.position.set(13, TOP_Y, -13);
+  const redP = getMat(0xd62828, 0.65, 0.15);
+  addMesh(mkt, getGeo("mkCol", () => new THREE.CylinderGeometry(0.14, 0.16, 2.7, 6)), redP, -1.6, 1.35, 3.6);
+  addMesh(mkt, getGeo("mkCol", () => new THREE.CylinderGeometry(0.14, 0.16, 2.7, 6)), redP, 1.6, 1.35, 3.6);
+  addMesh(mkt, getGeo("mkTop", () => new THREE.BoxGeometry(3.8, 0.48, 0.32)), redP, 0, 2.75, 3.6);
+  addMesh(mkt, getGeo("mkSign", () => new THREE.BoxGeometry(2.3, 0.35, 0.38)), getGlowMat(0xfcbf49, 0xff9f1c, 0.5, 1, true), 0, 2.75, 3.6, 0, 0, 0, false, true);
+  createVendorStall(mkt, -2.4, 0, -2.2, 0, 0xe63946, 0xf1faee);
+  createVendorStall(mkt, 2.4, 0, -2.2, 0, 0xffb703, 0x219ebc);
+  createVendorStall(mkt, -2.4, 0, 1.1, Math.PI * 0.5, 0xf77f00, 0xfcbf49);
+  scene.add(mkt);
 
-function createStreetDecoration(x, y, z, kind = "planter") { // 建立街道裝飾物（花圃、消防栓、垃圾桶）並放置在九塊大平台上
-  const deco = new THREE.Group(); // 建立裝飾物群組
-  deco.position.set(x, y, z); // 設定裝飾物位置
-  if (kind === "planter") { // 花圃裝飾物：方塊花槽 + 圓柱與球體植栽
-    addShadowMesh(deco, new THREE.BoxGeometry(1.3, 0.45, 0.9), makeLowPolyMat(0xd99b66, 0.85, 0.0), 0, 0.225, 0, 0, 0, 0, true, true); // 花槽方塊
-    addShadowMesh(deco, new THREE.CylinderGeometry(0.08, 0.1, 0.55, 6), makeLowPolyMat(0x6f4518, 0.85, 0.0), -0.25, 0.7, 0, 0, 0, 0, true, true); // 小樹苗圓柱
-    addShadowMesh(deco, new THREE.IcosahedronGeometry(0.36, 1), makeLowPolyMat(0x52b788, 0.8, 0.0), -0.25, 1.05, 0, 0, 0, 0, true, true); // 植栽多面體球
-    addShadowMesh(deco, new THREE.SphereGeometry(0.22, 7, 6), makeLowPolyMat(0xff758f, 0.75, 0.0), 0.28, 0.62, 0.08, 0, 0, 0, true, true); // 花朵球體
-  } else if (kind === "hydrant") { // 消防栓裝飾物：圓柱本體 + 球體頂蓋 + 方塊出水口
-    const redHydMat = makeLowPolyMat(0xe63946, 0.55, 0.2); // 紅色消防栓材質
-    addShadowMesh(deco, new THREE.CylinderGeometry(0.2, 0.24, 0.72, 8), redHydMat, 0, 0.36, 0, 0, 0, 0, true, true); // 消防栓圓柱本體
-    addShadowMesh(deco, new THREE.SphereGeometry(0.21, 8, 6), redHydMat, 0, 0.72, 0, 0, 0, 0, true, true); // 消防栓頂部球體
-    addShadowMesh(deco, new THREE.BoxGeometry(0.58, 0.14, 0.16), redHydMat, 0, 0.52, 0, 0, 0, 0, true, true); // 消防栓側出水口方塊
-  } else { // 垃圾桶裝飾物：圓柱桶身 + 方塊桶蓋
-    addShadowMesh(deco, new THREE.CylinderGeometry(0.26, 0.22, 0.75, 7), makeLowPolyMat(0x457b9d, 0.65, 0.15), 0, 0.375, 0, 0, 0, 0, true, true); // 垃圾桶圓柱
-    addShadowMesh(deco, new THREE.BoxGeometry(0.56, 0.12, 0.56), makeLowPolyMat(0x1d3557, 0.6, 0.2), 0, 0.78, 0, 0, 0, 0, true, true); // 垃圾桶蓋方塊
-  } // 結束裝飾物種類判斷
-  scene.add(deco); // 將裝飾物加入場景
-} // 結束 createStreetDecoration 函式
+  const mall = new THREE.Group(); mall.position.set(-13, TOP_Y, 13);
+  const stone = getMat(0xe9eef2, 0.7, 0.1), blue = getMat(0x1d63b8, 0.5, 0.25), steel = getMat(0x2b3a4a, 0.45, 0.45);
+  const glass = getGlowMat(0x90e0ef, 0x0096c7, 0.45, 0.92, true);
+  addMesh(mall, getGeo("mlBase", () => new THREE.BoxGeometry(6.6, 2.3, 6.2)), stone, 0, 1.15, 0);
+  addMesh(mall, getGeo("mlWing", () => new THREE.BoxGeometry(1.4, 5.2, 4.2)), blue, -3.0, 2.6, -0.2);
+  addMesh(mall, getGeo("mlWing", () => new THREE.BoxGeometry(1.4, 5.2, 4.2)), blue, 3.0, 2.6, -0.2);
+  addMesh(mall, getGeo("mlTow", () => new THREE.BoxGeometry(4.8, 7.0, 4.6)), stone, 0, 5.8, -0.2);
+  for (const wy of [3.5, 5.2, 6.9, 8.5]) {
+    addMesh(mall, getGeo("mlWin", () => new THREE.BoxGeometry(4.92, 0.95, 4.72)), glass, 0, wy, -0.2, 0, 0, 0, false, true);
+    addMesh(mall, getGeo("mlRim", () => new THREE.BoxGeometry(5.05, 0.15, 4.85)), steel, 0, wy + 0.55, -0.2);
+  }
+  addMesh(mall, getGeo("mlSign", () => new THREE.BoxGeometry(2.6, 0.5, 0.4)), getGlowMat(0xfff3b0, 0xffb703, 0.9, 1, true), 0, 9.8, 1.8, 0, 0, 0, false, true);
+  scene.add(mall);
 
-function populatePlatformsAndStreets() { // 在九塊方形平台上放置低多邊形物件，並讓車輛在路網上行駛
-  const houseColors = [0xf7ede2, 0xfff1d0, 0xe8f4f8, 0xfde2e4, 0xedf6f9]; // 房屋牆面色票
-  const roofColors = [0xe07a5f, 0x3d5a80, 0x8d99ae, 0xf28482, 0x588157]; // 房屋屋頂色票
-  let colorIdx = 0; // 房屋配色索引
-  for (let gx = 0; gx < 3; gx++) { // 走訪 3x3 平台 X 索引
-    for (let gz = 0; gz < 3; gz++) { // 走訪 3x3 平台 Z 索引
-      const px = platformCoords[gx]; // 平台中心 X 座標
-      const pz = platformCoords[gz]; // 平台中心 Z 座標
-      const py = platformTopY; // 平台頂面高度
-      const useOrange1 = ((gx + gz) % 2 === 1); // 決定第一棵樹是否使用橘黃色多面體球
-      const useOrange2 = ((gx * 2 + gz) % 3 === 0); // 決定第二棵樹是否使用橘黃色多面體球
-      createLowPolyTree(px - 5.4, py, pz - 5.0, 1.02, useOrange1); // 在平台西北側放置低多邊形樹
-      createLowPolyTree(px + 5.4, py, pz + 5.0, 0.92, useOrange2); // 在平台東南側放置低多邊形樹
-      if ((gx + gz) % 2 === 0) { // 在偶數格平台放置房子、長椅與花圃裝飾物
-        createHouse(px - 2.0, py, pz - 2.2, (gx + gz) * 0.5, houseColors[colorIdx % houseColors.length], roofColors[colorIdx % roofColors.length]); // 放置低多邊形房子
-        colorIdx++; // 遞增房屋配色索引
-        createBench(px + 3.4, py, pz - 3.8, -Math.PI * 0.25); // 放置低多邊形長椅
-        createStreetDecoration(px - 4.8, py, pz + 3.2, "planter"); // 在平台上放置花圃裝飾物
-      } else { // 在奇數格平台放置長椅、路燈與其他街道裝飾物
-        createBench(px - 3.6, py, pz + 4.0, Math.PI * 0.25); // 放置低多邊形長椅
-        createStreetLamp(px + 4.8, py, pz - 3.2, Math.PI * 0.5); // 在平台上放置路燈
-        createStreetDecoration(px + 2.2, py, pz - 4.8, ((gx + gz) % 4 === 1) ? "hydrant" : "bin"); // 在平台上放置消防栓或垃圾桶
-      } // 結束奇偶平台配置
-      if (gx === 0 || gx === 2 || gz === 0 || gz === 2) { // 在外側平台角落放置紅綠燈（皆位於九塊大平台上）
-        createTrafficLight(px + (gx === 0 ? 5.8 : -5.8), py, pz + (gz === 0 ? 5.8 : -5.8), (gx + gz) * 0.5); // 在平台角落放置紅綠燈
-      } // 結束紅綠燈放置條件
-    } // 結束 gz 迴圈
-  } // 結束 gx 迴圈
-  const carSpecs = [ // 讓車輛沿著高架連接馬路（X 或 Z 為 0 或 ±26）行駛，避免在綠色草地穿模
-    { isMoto: false, color: 0x4ea8de, axis: "x", laneZ: -1.3, fixedX: null, pos: -20, dir: 1, speed: 5.5 }, // 中央東西向藍色汽車
-    { isMoto: false, color: 0xf4a261, axis: "x", laneZ: 1.3, fixedX: null, pos: 20, dir: -1, speed: 5.0 }, // 中央東西向反向橘色汽車
-    { isMoto: false, color: 0x90be6d, axis: "z", laneX: 1.3, fixedZ: null, pos: -20, dir: 1, speed: 5.2 }, // 中央南北向綠色汽車
-    { isMoto: true, color: 0xff595e, axis: "x", laneZ: -1.3, fixedX: null, pos: 14, dir: -1, speed: 7.5 }, // 中央東西向紅色機車
-    { isMoto: true, color: 0xffca3a, axis: "z", laneX: -1.3, fixedZ: null, pos: -15, dir: 1, speed: 7.8 }, // 中央南北向黃色機車
-    { isMoto: false, color: 0x9b5de5, axis: "x", laneZ: 24.7, fixedX: null, pos: -18, dir: 1, speed: 4.8 } // 南側連接路紫色汽車
-  ]; // 結束車輛規格陣列
-  for (const spec of carSpecs) { // 逐一建立汽車與機車物件
-    const mesh = spec.isMoto ? createMotorcycleMesh(spec.color) : createCarMesh(spec.color); // 建立機車或汽車模型
-    mesh.position.y = platformTopY; // 將車輛放在與平台頂面齊平的道路表面上
-    scene.add(mesh); // 將車輛加入場景
-    vehicles.push({ ...spec, mesh }); // 存入車輛陣列以便每幀更新位置
-  } // 結束車輛迴圈
-} // 結束 populatePlatformsAndStreets 函式
+  const arc = new THREE.Group(); arc.position.set(13, TOP_Y, 13);
+  const aGlass = getGlowMat(0xcaf0f8, 0x90e0ef, 0.4, 0.82, true);
+  [0xff70a6, 0x70d6ff].forEach((c, i) => {
+    addMesh(arc, getGeo("pbBody", () => new THREE.BoxGeometry(1.4, 2.3, 1.35)), getMat(c, 0.6, 0.12), -2.8 + i * 1.7, 1.15, -2.0);
+    addMesh(arc, getGeo("pbScr", () => new THREE.BoxGeometry(0.55, 0.45, 0.1)), getGlowMat(0xffffff, 0xff70a6, 0.85, 1, true), -3.1 + i * 1.7, 1.4, -1.28, 0, 0, 0, false, false);
+  });
+  [0xffbe0b, 0x8338ec, 0xff595e].forEach((c, i) => {
+    const cx = 1.2 + i * 1.35;
+    addMesh(arc, getGeo("cwBase", () => new THREE.BoxGeometry(1.1, 0.95, 1.0)), getMat(c, 0.58, 0.15), cx, 0.475, -1.8);
+    addMesh(arc, getGeo("cwTop", () => new THREE.BoxGeometry(1.05, 1.05, 0.95)), aGlass, cx, 1.48, -1.8, 0, 0, 0, false, true);
+  });
+  scene.add(arc);
+}
 
-function initNavigationPoints() { // 建立各平台與連接通道上的目標點清單
-  for (let gx = 0; gx < 3; gx++) { // 走訪 3x3 平台 X 索引
-    for (let gz = 0; gz < 3; gz++) { // 走訪 3x3 平台 Z 索引
-      const px = platformCoords[gx]; // 平台中心 X 座標
-      const pz = platformCoords[gz]; // 平台中心 Z 座標
-      navPoints.push(new THREE.Vector3(px - 3.2, platformTopY, pz + 2.2)); // 平台左下目標點
-      navPoints.push(new THREE.Vector3(px + 3.2, platformTopY, pz - 2.2)); // 平台右上目標點
-      navPoints.push(new THREE.Vector3(px, platformTopY, pz)); // 平台中心目標點
-    } // 結束 gz 迴圈
-  } // 結束 gx 迴圈
-} // 結束 initNavigationPoints 函式
+function buildCentralFountain() {
+  const f = new THREE.Group(); f.position.set(0, TOP_Y, -1.6);
+  const stone = getMat(0xe2e8f0, 0.75, 0.08), water = getGlowMat(0x48cae4, 0x00b4d8, 0.45, 0.88, true);
+  addMesh(f, getGeo("fnPool", () => new THREE.CylinderGeometry(2.7, 2.9, 0.5, 8)), stone, 0, 0.25, 0, 0, Math.PI / 8, 0);
+  addMesh(f, getGeo("fnWat", () => new THREE.CylinderGeometry(2.4, 2.4, 0.4, 8)), water, 0, 0.24, 0, 0, Math.PI / 8, 0, false, true);
+  waterRing = addMesh(f, getGeo("fnRing", () => new THREE.RingGeometry(0.7, 1.4, 16)), water, 0, 0.47, 0, -Math.PI * 0.5, 0, 0, false, false);
+  addMesh(f, getGeo("fnCol1", () => new THREE.CylinderGeometry(0.52, 0.68, 1.2, 8)), stone, 0, 0.62, 0);
+  addMesh(f, getGeo("fnDish1", () => new THREE.CylinderGeometry(1.3, 0.8, 0.26, 8)), stone, 0, 1.28, 0);
+  addMesh(f, getGeo("fnCol2", () => new THREE.CylinderGeometry(0.3, 0.4, 0.9, 8)), stone, 0, 1.8, 0);
+  addMesh(f, getGeo("fnDish2", () => new THREE.CylinderGeometry(0.72, 0.42, 0.2, 8)), stone, 0, 2.3, 0);
 
-function createCharacterRig(shirtColor = 0x5e60ce, pantsColor = 0x2b2d42) { // 用方方塊、圓柱與球拼出低多邊形路人角色骨架
-  const rig = new THREE.Group(); // 建立角色整體群組
-  const pivot = new THREE.Group(); // 建立角色朝向與起伏樞紐
-  rig.add(pivot); // 將樞紐加入角色群組
-  const skinMat = makeLowPolyMat(0xffcdb2, 0.78, 0.0); // 建立膚色材質
-  const shirtMat = makeLowPolyMat(shirtColor, 0.8, 0.0); // 建立上衣材質
-  const pantsMat = makeLowPolyMat(pantsColor, 0.82, 0.0); // 建立褲子材質
-  addShadowMesh(pivot, new THREE.BoxGeometry(0.46, 0.62, 0.28), shirtMat, 0, 0.92, 0, 0, 0, 0, true, true); // 放置軀幹方塊
-  addShadowMesh(pivot, new THREE.SphereGeometry(0.24, 8, 6), skinMat, 0, 1.46, 0, 0, 0, 0, true, true); // 放置頭部球體
-  const leftLeg = addShadowMesh(pivot, new THREE.CylinderGeometry(0.09, 0.08, 0.62, 6), pantsMat, -0.12, 0.31, 0, 0, 0, 0, true, true); // 放置左腿圓柱
-  const rightLeg = addShadowMesh(pivot, new THREE.CylinderGeometry(0.09, 0.08, 0.62, 6), pantsMat, 0.12, 0.31, 0, 0, 0, 0, true, true); // 放置右腿圓柱
-  const leftArm = addShadowMesh(pivot, new THREE.CylinderGeometry(0.065, 0.06, 0.54, 6), skinMat, -0.32, 0.92, 0, 0, 0, 0, true, true); // 放置左臂圓柱
-  const rightArm = addShadowMesh(pivot, new THREE.CylinderGeometry(0.065, 0.06, 0.54, 6), skinMat, 0.32, 0.92, 0, 0, 0, 0, true, true); // 放置右臂圓柱
-  return { rig, pivot, leftLeg, rightLeg, leftArm, rightArm }; // 回傳角色各部位參考
-} // 結束 createCharacterRig 函式
+  const dGeo = getGeo("fnDrop", () => new THREE.OctahedronGeometry(0.12, 0));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    drops.push({ m: addMesh(f, dGeo, water, Math.cos(a) * 0.6, 2.4, Math.sin(a) * 0.6, 0, 0, 0, false, false), a, ph: i });
+  }
+  const pt = new THREE.PointLight(0x72efdd, 0, 14, 1.6);
+  pt.position.set(0, 1.6, 0); pt.userData = { max: 1.4 };
+  f.add(pt); pointLights.push(pt);
+  scene.add(f); addCollider(0, -1.6, 2.7, 2.7);
+}
 
-function pickNextTarget(currentPos, previousIdx = -1) { // 從目標點清單中挑選下一個點讓路人移動過去
-  let idx = floor(random(navPoints.length)); // 隨機挑選目標點索引
-  if (idx === previousIdx || navPoints[idx].distanceTo(currentPos) < 4.0) { // 若與前一點相同或太近則重新挑選
-    idx = (idx + 5) % navPoints.length; // 偏移索引確保產生明顯移動路徑
-  } // 結束判斷
-  return { idx, point: navPoints[idx].clone() }; // 回傳目標索引與座標複本
-} // 結束 pickNextTarget 函式
+// 3. 繁茂街景元件（樹、花草花槽、長椅、路燈、街頭小攤販）
+function createTree(x, y, z, sc = 1, orange = false) {
+  const t = new THREE.Group(); t.position.set(x, y, z); t.scale.setScalar(sc);
+  addMesh(t, getGeo("trPad", () => new THREE.BoxGeometry(1.15, 0.1, 1.15)), getMat(0x788087, 0.85, 0.05), 0, 0.05, 0);
+  addMesh(t, getGeo("trLog", () => new THREE.CylinderGeometry(0.2, 0.32, 2.4, 7)), getMat(0x7c4d2b, 0.88, 0), 0, 1.25, 0);
+  const pal = orange ? [0xff9f1c, 0xffbf69, 0xf47920] : [0x2d936c, 0x4ea854, 0x74c652];
+  [[0, 3.1, 0, 0.98, 0], [0.58, 2.75, 0.3, 0.7, 1], [-0.56, 2.8, -0.24, 0.72, 2]].forEach(([dx, dy, dz, r, ci]) => {
+    addMesh(t, getGeo(`ico_${r}`, () => new THREE.IcosahedronGeometry(r, 1)), getMat(pal[ci], 0.78, 0), dx, dy, dz, r, ci, 0.2);
+  });
+  scene.add(t);
+}
 
-function spawnPedestriansAndCyclists() { // 生成多位走路路人與騎腳踏車的路人
-  const walkerPalette = [ // 走路路人服飾配色清單
-    [0xef476f, 0x26547c], // 珊瑚紅上衣 + 深藍褲
-    [0x06d6a0, 0x1b4332], // 薄荷綠上衣 + 墨綠褲
-    [0x118ab2, 0x1d3557], // 天藍上衣 + 藏青褲
-    [0xff9f1c, 0x3d348b], // 橘黃上衣 + 靛紫褲
-    [0x9b5de5, 0x2b2d42] // 紫羅蘭上衣 + 深灰褲
-  ]; // 結束走路路人色票
-  for (let i = 0; i < 8; i++) { // 建立 8 位走路路人
-    const [shirt, pants] = walkerPalette[i % walkerPalette.length]; // 取得服飾配色
-    const charParts = createCharacterRig(shirt, pants); // 建立路人角色骨架
-    const startPt = navPoints[(i * 3) % navPoints.length].clone(); // 設定起始點座標
-    charParts.rig.position.copy(startPt); // 放置角色於起點
-    scene.add(charParts.rig); // 將角色加入場景
-    const next = pickNextTarget(startPt, (i * 3) % navPoints.length); // 挑選第一個前往的目標點
-    walkers.push({ // 將走路路人加入陣列
-      ...charParts, // 展開角色部位
-      targetIdx: next.idx, // 目前目標點索引
-      targetPos: next.point, // 目前目標點座標
-      speed: random(2.2, 3.4), // 行走速度
-      phase: random(TWO_PI) // 步伐動畫相位
-    }); // 結束物件加入
-  } // 結束走路路人迴圈
-  const bikeFrameMat = makeLowPolyMat(0xffbe0b, 0.55, 0.25); // 腳踏車車架材質
-  const tireMat = makeLowPolyMat(0x212529, 0.85, 0.1); // 腳踏車輪胎材質
-  const cyclistPalette = [ // 騎腳踏車路人服飾配色清單
-    [0xff006e, 0x1d3557], // 桃紅上衣 + 深藍褲
-    [0x3a86ff, 0x2b2d42], // 寶藍上衣 + 深灰褲
-    [0x8ac926, 0x264653], // 草綠上衣 + 藍綠褲
-    [0xfb5607, 0x353535] // 亮橘上衣 + 炭黑褲
-  ]; // 結束騎車路人色票
-  for (let i = 0; i < 5; i++) { // 建立 5 位騎腳踏車的路人
-    const [shirt, pants] = cyclistPalette[i % cyclistPalette.length]; // 取得服飾配色
-    const rider = createCharacterRig(shirt, pants); // 建立騎士角色骨架
-    rider.pivot.position.set(0, 0.32, -0.05); // 調整騎士坐於腳踏車座墊高度
-    rider.leftLeg.rotation.x = -0.65; // 設定左腿向前踩踏角度
-    rider.rightLeg.rotation.x = 0.45; // 設定右腿向後踩踏角度
-    rider.leftArm.rotation.x = -0.75; // 設定左臂向前握把角度
-    rider.rightArm.rotation.x = -0.75; // 設定右臂向前握把角度
-    const bikeGroup = new THREE.Group(); // 建立腳踏車群組
-    const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.14, 8); // 建立腳踏車前後輪圓柱
-    const frontWheel = addShadowMesh(bikeGroup, wheelGeo, tireMat, 0, 0.36, 0.72, 0, 0, Math.PI * 0.5, true, true); // 前輪
-    const rearWheel = addShadowMesh(bikeGroup, wheelGeo, tireMat, 0, 0.36, -0.72, 0, 0, Math.PI * 0.5, true, true); // 後輪
-    addShadowMesh(bikeGroup, new THREE.BoxGeometry(0.14, 0.14, 1.35), bikeFrameMat, 0, 0.58, 0, -0.12, 0, 0, true, true); // 車架主樑方塊
-    addShadowMesh(bikeGroup, new THREE.BoxGeometry(0.72, 0.08, 0.08), tireMat, 0, 0.96, 0.48, 0, 0, 0, true, true); // 車把橫桿方塊
-    bikeGroup.add(rider.rig); // 將騎士角色放上腳踏車
-    const startIdx = (i * 6 + 2) % navPoints.length; // 計算起始點索引
-    const startPt = navPoints[startIdx].clone(); // 取得起始點座標
-    bikeGroup.position.copy(startPt); // 放置腳踏車於起點
-    scene.add(bikeGroup); // 將腳踏車群組加入場景
-    const next = pickNextTarget(startPt, startIdx); // 挑選下一個前往的目標點
-    cyclists.push({ // 將騎腳踏車路人加入陣列
-      group: bikeGroup, // 腳踏車整體群組
-      rider, // 騎士角色骨架
-      frontWheel, // 前輪網格
-      rearWheel, // 後輪網格
-      targetIdx: next.idx, // 目前目標點索引
-      targetPos: next.point, // 目前目標點座標
-      speed: random(4.6, 6.2), // 騎行速度
-      phase: random(TWO_PI) // 踩踏動畫相位
-    }); // 結束物件加入
-  } // 結束騎車路人迴圈
-} // 結束 spawnPedestriansAndCyclists 函式
+function createFlowerPlanter(x, y, z, rotY = 0) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+  addMesh(g, getGeo("plBox", () => new THREE.BoxGeometry(1.5, 0.4, 0.85)), getMat(0xd99b66, 0.85, 0), 0, 0.2, 0);
+  addMesh(g, getGeo("plBush1", () => new THREE.IcosahedronGeometry(0.35, 1)), getMat(0x52b788, 0.8, 0), -0.36, 0.6, 0);
+  addMesh(g, getGeo("plBush2", () => new THREE.IcosahedronGeometry(0.3, 1)), getMat(0x40916c, 0.8, 0), 0.32, 0.56, 0);
+  addMesh(g, getGeo("plFlw", () => new THREE.SphereGeometry(0.17, 6, 5)), getMat(0xff758f, 0.75, 0), -0.1, 0.76, 0.14);
+  addMesh(g, getGeo("plFlw", () => new THREE.SphereGeometry(0.17, 6, 5)), getMat(0xffd166, 0.75, 0), 0.38, 0.7, 0.12);
+  scene.add(g);
+}
 
-function moveEntityTowardPoint(entityObj, currentPos, targetPos, speed, dt) { // 讓路人或腳踏車平滑轉向並朝目標點移動
-  const toTarget = new THREE.Vector3().subVectors(targetPos, currentPos); // 計算目前位置到目標點的向量
-  const dist = toTarget.length(); // 計算剩餘距離
-  if (dist < 0.35) { // 若已接近目標點
-    return true; // 回傳 true 表示已抵達目標點
-  } // 結束抵達判斷
-  const step = min(speed * dt, dist); // 計算本幀移動距離
-  toTarget.normalize(); // 正規化移動方向向量
-  currentPos.addScaledVector(toTarget, step); // 更新目前座標
-  const desiredYaw = atan2(toTarget.x, toTarget.z); // 計算面朝目標方向的水平旋轉角
-  let diff = desiredYaw - entityObj.rotation.y; // 計算角度差
-  while (diff > PI) diff -= TWO_PI; // 正規化角度差至 [-PI, PI]
-  while (diff < -PI) diff += TWO_PI; // 正規化角度差至 [-PI, PI]
-  entityObj.rotation.y += diff * min(1, dt * 8); // 平滑轉向目標方向
-  return false; // 回傳 false 表示仍在移動中
-} // 結束 moveEntityTowardPoint 函式
+function createBench(x, y, z, rotY = 0) {
+  const b = new THREE.Group(); b.position.set(x, y, z); b.rotation.y = rotY;
+  const wd = getMat(0xc87d4b, 0.8, 0), lg = getMat(0x3a404a, 0.6, 0.3);
+  addMesh(b, getGeo("bnSeat", () => new THREE.BoxGeometry(2.0, 0.15, 0.7)), wd, 0, 0.54, 0);
+  addMesh(b, getGeo("bnBack", () => new THREE.BoxGeometry(2.0, 0.6, 0.13)), wd, 0, 0.92, -0.27, -0.15, 0, 0);
+  addMesh(b, getGeo("bnLeg", () => new THREE.BoxGeometry(0.15, 0.54, 0.62)), lg, -0.84, 0.27, 0);
+  addMesh(b, getGeo("bnLeg", () => new THREE.BoxGeometry(0.15, 0.54, 0.62)), lg, 0.84, 0.27, 0);
+  scene.add(b);
+}
 
-function updateWalkers(dt) { // 更新所有走路路人的點對點移動與走路動畫
-  for (const w of walkers) { // 走訪每位走路路人
-    const arrived = moveEntityTowardPoint(w.rig, w.rig.position, w.targetPos, w.speed, dt); // 向目標點移動
-    if (arrived) { // 若已抵達目標點
-      const next = pickNextTarget(w.rig.position, w.targetIdx); // 挑選下一個目標點
-      w.targetIdx = next.idx; // 更新目標索引
-      w.targetPos = next.point; // 更新目標座標
-    } // 結束抵達處理
-    w.phase += dt * w.speed * 3.2; // 更新步伐相位
-    const swing = sin(w.phase) * 0.55; // 計算腿部擺動角度
-    w.leftLeg.rotation.x = swing; // 左腿前後擺動
-    w.rightLeg.rotation.x = -swing; // 右腿反向擺動
-    w.leftArm.rotation.x = -swing * 0.8; // 左臂配合擺動
-    w.rightArm.rotation.x = swing * 0.8; // 右臂配合擺動
-    w.pivot.position.y = abs(cos(w.phase)) * 0.05; // 模擬走路時的輕微上下起伏
-  } // 結束走路路人迴圈
-} // 結束 updateWalkers 函式
+function createLamp(x, y, z, rotY = 0, realLight = false) {
+  const l = new THREE.Group(); l.position.set(x, y, z); l.rotation.y = rotY;
+  const pole = getMat(0x2b303a, 0.45, 0.45);
+  const bulb = new THREE.MeshStandardMaterial({ color: 0xfff3a1, emissive: 0xffb703, emissiveIntensity: 0.2, roughness: 0.25, flatShading: true });
+  lampBulbs.push(bulb);
+  addMesh(l, getGeo("lmBase", () => new THREE.CylinderGeometry(0.26, 0.36, 0.28, 6)), pole, 0, 0.14, 0);
+  addMesh(l, getGeo("lmPole", () => new THREE.CylinderGeometry(0.09, 0.13, 3.45, 6)), pole, 0, 1.85, 0);
+  addMesh(l, getGeo("lmArm", () => new THREE.BoxGeometry(1.0, 0.12, 0.15)), pole, 0.38, 3.58, 0);
+  addMesh(l, getGeo("lmHead", () => new THREE.CylinderGeometry(0.22, 0.17, 0.26, 6)), bulb, 0.78, 3.42, 0, 0, 0, 0, false, false);
+  if (realLight) {
+    const pt = new THREE.PointLight(0xffca3a, 0, 19, 1.5);
+    pt.position.set(0.78, 3.2, 0); pt.userData = { max: 1.6 };
+    l.add(pt); pointLights.push(pt);
+  }
+  scene.add(l);
+}
 
-function updateCyclists(dt) { // 更新所有騎腳踏車路人的點對點移動、車輪轉動與踩踏動畫
-  for (const c of cyclists) { // 走訪每位騎腳踏車路人
-    const arrived = moveEntityTowardPoint(c.group, c.group.position, c.targetPos, c.speed, dt); // 向目標點騎行
-    if (arrived) { // 若已抵達目標點
-      const next = pickNextTarget(c.group.position, c.targetIdx); // 挑選下一個目標點
-      c.targetIdx = next.idx; // 更新目標索引
-      c.targetPos = next.point; // 更新目標座標
-    } // 結束抵達處理
-    c.phase += dt * c.speed * 2.6; // 更新踩踏相位
-    const wheelSpin = c.speed * dt * 2.8; // 計算車輪轉動角度
-    c.frontWheel.rotation.x += wheelSpin; // 轉動前輪
-    c.rearWheel.rotation.x += wheelSpin; // 轉動後輪
-    c.rider.leftLeg.rotation.x = -0.2 + sin(c.phase) * 0.55; // 左腿踩踏擺動
-    c.rider.rightLeg.rotation.x = -0.2 - sin(c.phase) * 0.55; // 右腿反向踩踏擺動
-    c.group.position.y = platformTopY + sin(c.phase * 2) * 0.008; // 保持貼合道路高度並加入輕微騎行律動
-  } // 結束騎車路人迴圈
-} // 結束 updateCyclists 函式
+function createVendorStall(parent, x, y, z, rotY = 0, cA = 0xe63946, cB = 0xf8f9fa) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+  addMesh(g, getGeo("stBody", () => new THREE.BoxGeometry(2.3, 0.9, 1.15)), getMat(0x8d5524, 0.8, 0.05), 0, 0.45, 0);
+  addMesh(g, getGeo("stTop", () => new THREE.BoxGeometry(2.4, 0.11, 1.25)), getMat(0xadb5bd, 0.5, 0.35), 0, 0.95, 0);
+  const mA = getMat(cA, 0.72, 0.05), mB = getMat(cB, 0.72, 0.05);
+  const awnGeo = getGeo("stAwn", () => new THREE.BoxGeometry(0.46, 0.13, 1.55));
+  for (let i = 0; i < 5; i++) addMesh(g, awnGeo, i % 2 === 0 ? mA : mB, -0.92 + i * 0.46, 2.18, 0.05, 0.15, 0, 0);
+  addMesh(g, getGeo("stPost", () => new THREE.CylinderGeometry(0.05, 0.05, 1.3, 5)), getMat(0x343a40, 0.6, 0.3), -1.05, 1.55, -0.45);
+  addMesh(g, getGeo("stPost", () => new THREE.CylinderGeometry(0.05, 0.05, 1.3, 5)), getMat(0x343a40, 0.6, 0.3), 1.05, 1.55, -0.45);
+  parent.add(g);
+  if (parent === scene) addCollider(x, z, 1.25, 0.75);
+}
 
-function updateVehicles(dt) { // 更新街道上汽車與機車的位置並在端點循環行駛
-  const bound = 34; // 道路循環邊界距離
-  for (const v of vehicles) { // 走訪每輛車
-    const delta = v.dir * v.speed * dt; // 計算本幀位移量
-    if (v.axis === "x") { // 若沿 X 軸行駛
-      v.mesh.position.x += delta; // 更新 X 座標
-      v.mesh.position.z = v.laneZ; // 固定在對應的 X 軸車道 Z 座標
-      v.mesh.rotation.y = (v.dir > 0) ? Math.PI * 0.5 : -Math.PI * 0.5; // 轉向行駛方向
-      if (v.mesh.position.x > bound) v.mesh.position.x = -bound; // 超出右端點則回到左端點
-      if (v.mesh.position.x < -bound) v.mesh.position.x = bound; // 超出左端點則回到右端點
-    } else { // 若沿 Z 軸行駛
-      v.mesh.position.z += delta; // 更新 Z 座標
-      v.mesh.position.x = v.laneX; // 固定在對應的 Z 軸車道 X 座標
-      v.mesh.rotation.y = (v.dir > 0) ? 0 : Math.PI; // 轉向行駛方向
-      if (v.mesh.position.z > bound) v.mesh.position.z = -bound; // 超出下端點則回到上端點
-      if (v.mesh.position.z < -bound) v.mesh.position.z = bound; // 超出上端點則回到下端點
-    } // 結束軸向判斷
-  } // 結束車輛迴圈
-} // 結束 updateVehicles 函式
+function createBuilding(type, x, y, z, rotY = 0, c1 = 0xf4f1de, c2 = 0x3d405b) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+  const win = getGlowMat(0x90e0ef, 0xffe66d, 0.45, 1, true);
+  if (type === "cabin") {
+    addMesh(g, getGeo("cbW", () => new THREE.BoxGeometry(3.5, 2.0, 2.9)), getMat(0xb07d4f, 0.85, 0), 0, 1.0, 0);
+    addMesh(g, getGeo("cbR1", () => new THREE.BoxGeometry(4.0, 0.7, 3.4)), getMat(0xd62828, 0.75, 0.05), 0, 2.35, 0);
+    addMesh(g, getGeo("cbR2", () => new THREE.BoxGeometry(2.6, 0.55, 2.2)), getMat(0xd62828, 0.75, 0.05), 0, 2.92, 0);
+    addMesh(g, getGeo("cbD", () => new THREE.BoxGeometry(0.7, 1.2, 0.16)), getMat(0x7f5539, 0.85, 0), 0, 0.6, 1.48);
+    addCollider(x, z, 1.85, 1.6);
+  } else if (type === "tower") {
+    addMesh(g, getGeo("twB", () => new THREE.BoxGeometry(4.3, 7.2, 3.7)), getMat(c1, 0.8, 0.05), 0, 3.6, 0);
+    addMesh(g, getGeo("twT", () => new THREE.BoxGeometry(4.65, 0.35, 4.05)), getMat(c2, 0.72, 0.15), 0, 7.35, 0);
+    for (let f = 1; f < 7; f++) for (const wx of [-1.3, 0, 1.3]) addMesh(g, getGeo("twWin", () => new THREE.BoxGeometry(0.72, 0.5, 3.82)), win, wx, f * 1.02 + 0.5, 0, 0, 0, 0, false, true);
+    addCollider(x, z, 2.25, 2.1);
+  } else if (type === "store") {
+    addMesh(g, getGeo("stW", () => new THREE.BoxGeometry(4.3, 2.4, 3.1)), getMat(0xf8f9fa, 0.78, 0.05), 0, 1.2, 0);
+    addMesh(g, getGeo("stS1", () => new THREE.BoxGeometry(4.55, 0.25, 3.35)), getMat(0xf77f00, 0.65, 0.1), 0, 2.52, 0);
+    addMesh(g, getGeo("stS2", () => new THREE.BoxGeometry(4.55, 0.2, 3.35)), getMat(0x2a9d8f, 0.65, 0.1), 0, 2.74, 0);
+    addMesh(g, getGeo("stG", () => new THREE.BoxGeometry(3.2, 1.5, 0.14)), getGlowMat(0xdaf4fc, 0xfff3b0, 0.6, 0.9, true), 0, 0.9, 1.58, 0, 0, 0, false, true);
+    addCollider(x, z, 2.3, 1.75);
+  } else if (type === "school") {
+    addMesh(g, getGeo("scW", () => new THREE.BoxGeometry(5.0, 3.0, 3.1)), getMat(0xfefae0, 0.82, 0), 0, 1.5, 0);
+    addMesh(g, getGeo("scR", () => new THREE.BoxGeometry(5.3, 0.4, 3.4)), getMat(0x457b9d, 0.75, 0.08), 0, 3.15, 0);
+    addMesh(g, getGeo("scC", () => new THREE.ConeGeometry(1.15, 1.3, 4)), getMat(0x457b9d, 0.75, 0.08), 0, 4.0, 0.2, 0, Math.PI * 0.25, 0);
+    addCollider(x, z, 2.4, 2.1);
+  } else if (type === "parking") {
+    addMesh(g, getGeo("pkLot", () => new THREE.BoxGeometry(5.4, 0.04, 4.2)), getMat(0x343a40, 0.88, 0.05), 0, 0.02, 0, 0, 0, 0, false, true);
+    [-1.5, 1.5].forEach((sx, i) => {
+      const c = createCarMesh(i === 0 ? 0x48cae4 : 0xf48c06);
+      c.scale.setScalar(0.84); c.position.set(sx, 0.04, -0.3); g.add(c);
+    });
+    addCollider(x, z, 2.65, 2.05);
+  }
+  scene.add(g);
+}
 
-function updateTrafficLights(elapsedSec) { // 依時間週期切換紅綠燈號誌亮度
-  const cycle = elapsedSec % 9; // 每 9 秒為一個號誌週期
-  const activeState = cycle < 4 ? "green" : (cycle < 5.5 ? "yellow" : "red"); // 判斷目前亮燈狀態
-  for (const tl of trafficLights) { // 走訪所有紅綠燈
-    tl.greenBulb.material.emissiveIntensity = (activeState === "green") ? 1.4 : 0.1; // 更新綠燈亮度
-    tl.yellowBulb.material.emissiveIntensity = (activeState === "yellow") ? 1.4 : 0.1; // 更新黃燈亮度
-    tl.redBulb.material.emissiveIntensity = (activeState === "red") ? 1.4 : 0.1; // 更新紅燈亮度
-  } // 結束紅綠燈迴圈
-} // 結束 updateTrafficLights 函式
+function populateCityAndLushStreets() {
+  createBuilding("school", -29.8, TOP_Y, -22.2, Math.PI * 0.25);
+  createBuilding("store", 0, TOP_Y, -21.8, Math.PI);
+  createBuilding("tower", 21.6, TOP_Y, -21.6, Math.PI * 0.25, 0xf4f1de, 0x3d405b);
+  createBuilding("store", -22.0, TOP_Y, 0, -Math.PI * 0.5);
+  createBuilding("cabin", -4.8, TOP_Y, 4.8, Math.PI * 0.25);
+  createBuilding("parking", 22.4, TOP_Y, 0, Math.PI * 0.5);
+  createBuilding("tower", -21.6, TOP_Y, 21.6, Math.PI * 0.25, 0xe8eef2, 0x2b5876);
+  createBuilding("store", 0, TOP_Y, 21.8, 0);
+  createBuilding("tower", 21.6, TOP_Y, 21.6, Math.PI * 0.25, 0xf7ede2, 0x6d597a);
+
+  // 填滿灰色水泥路廊上方：樹木、花草花槽、長椅、路燈與街頭小攤販
+  [
+    [-32, -32, 1.0, false], [-19.5, -19.5, 0.92, true], [-6.5, -19.5, 0.9, false], [6.5, -19.5, 0.95, true], [19.5, -19.5, 0.9, false], [32, -32, 1.0, true],
+    [-19.5, -6.5, 0.9, true], [-6.5, -6.5, 0.88, false], [6.5, -6.5, 0.92, true], [19.5, -6.5, 0.88, false],
+    [-19.5, 6.5, 0.92, false], [6.5, 6.5, 0.9, true], [19.5, 6.5, 0.94, false],
+    [-32, 32, 1.0, true], [-19.5, 19.5, 0.9, false], [-6.5, 19.5, 0.94, true], [6.5, 19.5, 0.9, false], [19.5, 19.5, 0.92, true], [32, 32, 1.0, false]
+  ].forEach(([x, z, sc, org]) => createTree(x, TOP_Y, z, sc, org));
+
+  [
+    [-19.5, -13, Math.PI * 0.5], [-6.5, -13, Math.PI * 0.5], [6.5, -13, Math.PI * 0.5], [19.5, -13, Math.PI * 0.5],
+    [-19.5, 13, Math.PI * 0.5], [-6.5, 13, Math.PI * 0.5], [6.5, 13, Math.PI * 0.5], [19.5, 13, Math.PI * 0.5],
+    [-13, -19.5, 0], [-13, -6.5, 0], [-13, 6.5, 0], [-13, 19.5, 0],
+    [13, -19.5, 0], [13, -6.5, 0], [13, 6.5, 0], [13, 19.5, 0],
+    [4.8, 4.8, 0], [-4.8, -4.8, 0]
+  ].forEach(([x, z, r]) => createFlowerPlanter(x, TOP_Y, z, r));
+
+  [
+    [-19.5, -10.2, Math.PI * 0.5], [19.5, -10.2, -Math.PI * 0.5],
+    [-19.5, 10.2, Math.PI * 0.5], [19.5, 10.2, -Math.PI * 0.5],
+    [-10.2, -19.5, 0], [10.2, 19.5, Math.PI], [4.8, -4.8, -Math.PI * 0.25]
+  ].forEach(([x, z, r]) => createBench(x, TOP_Y, z, r));
+
+  createVendorStall(scene, -19.2, TOP_Y, -15.8, Math.PI * 0.5, 0xff595e, 0xfff3b0);
+  createVendorStall(scene, 19.2, TOP_Y, 15.8, -Math.PI * 0.5, 0x1982c4, 0xf8f9fa);
+  createVendorStall(scene, -15.8, TOP_Y, 19.2, Math.PI, 0xff9f1c, 0xffffff);
+  createVendorStall(scene, 15.8, TOP_Y, -19.2, 0, 0x8ac926, 0xfff3b0);
+
+  [
+    [-6.4, -19.5, 0, true], [6.4, -19.5, Math.PI, false],
+    [-19.5, -6.4, Math.PI * 0.5, false], [19.5, -6.4, -Math.PI * 0.5, true],
+    [-19.5, 6.4, Math.PI * 0.5, true], [19.5, 6.4, -Math.PI * 0.5, false],
+    [-6.4, 19.5, 0, false], [6.4, 19.5, Math.PI, true],
+    [3.4, 6.4, Math.PI, true], [-3.4, -6.4, 0, true]
+  ].forEach(([x, z, r, lit]) => createLamp(x, TOP_Y, z, r, lit));
+
+  [[-22.6, -22.6], [3.4, -22.6], [-22.6, 3.4], [3.4, 3.4]].forEach(([x, z]) => createTrafficLight(x, TOP_Y, z, Math.PI * 0.25));
+
+  [
+    { moto: false, c: 0x4ea8de, dir: 1, rad: 27.2, prog: 12, spd: 6.4, name: "藍色汽車" },
+    { moto: false, c: 0xf4a261, dir: 1, rad: 27.2, prog: 118, spd: 6.4, name: "橘色汽車" },
+    { moto: false, c: 0x90be6d, dir: -1, rad: 24.8, prog: 45, spd: 5.8, name: "綠色汽車" },
+    { moto: true, c: 0xff595e, dir: 1, rad: 27.2, prog: 65, spd: 8.4, name: "紅色機車" },
+    { moto: true, c: 0xffca3a, dir: -1, rad: 24.8, prog: 95, spd: 8.6, name: "黃色機車" }
+  ].forEach((s) => {
+    const mesh = s.moto ? createMotorcycleMesh(s.c) : createCarMesh(s.c);
+    mesh.position.y = TOP_Y; scene.add(mesh);
+    const vObj = { ...s, mesh, rotY: 0, driven: false, drvSpd: 0, curSpd: s.spd };
+    vehicles.push(vObj);
+    interactables.push({
+      type: s.moto ? "moto" : "car", label: `${s.moto ? "上機車" : "上汽車"}（${s.name}）`, v: vObj,
+      pos: () => vObj.mesh.position.clone(),
+      exit: () => {
+        const ex = vObj.mesh.position.x + Math.cos(vObj.rotY) * 1.65;
+        const ez = vObj.mesh.position.z - Math.sin(vObj.rotY) * 1.65;
+        return walkable(ex, ez) ? new THREE.Vector3(ex, TOP_Y, ez) : vObj.mesh.position.clone().setY(TOP_Y);
+      }
+    });
+  });
+}
+
+function createCarMesh(col) {
+  const g = new THREE.Group();
+  addMesh(g, getGeo("cBody", () => new THREE.BoxGeometry(1.6, 0.52, 3.0)), getMat(col, 0.45, 0.25), 0, 0.52, 0);
+  addMesh(g, getGeo("cCab", () => new THREE.BoxGeometry(1.34, 0.48, 1.65)), getMat(0xdaf4fc, 0.25, 0.3), 0, 0.98, -0.15);
+  const wGeo = getGeo("cWhl", () => new THREE.CylinderGeometry(0.32, 0.32, 0.24, 8)), wMat = getMat(0x222629, 0.85, 0.1);
+  [[-0.82, 0.95], [0.82, 0.95], [-0.82, -0.95], [0.82, -0.95]].forEach(([wx, wz]) => addMesh(g, wGeo, wMat, wx, 0.32, wz, 0, 0, Math.PI * 0.5));
+  return g;
+}
+
+function createMotorcycleMesh(col) {
+  const g = new THREE.Group();
+  const dk = getMat(0x252a34, 0.75, 0.2), wGeo = getGeo("mWhl", () => new THREE.CylinderGeometry(0.26, 0.26, 0.16, 8));
+  addMesh(g, wGeo, dk, 0, 0.26, 0.62, 0, 0, Math.PI * 0.5);
+  addMesh(g, wGeo, dk, 0, 0.26, -0.62, 0, 0, Math.PI * 0.5);
+  addMesh(g, getGeo("mBody", () => new THREE.BoxGeometry(0.34, 0.3, 1.18)), getMat(col, 0.5, 0.2), 0, 0.52, 0);
+  addMesh(g, getGeo("mBar", () => new THREE.BoxGeometry(0.7, 0.08, 0.08)), dk, 0, 0.88, 0.42);
+  return g;
+}
+
+function createTrafficLight(x, y, z, rotY) {
+  const tl = new THREE.Group(); tl.position.set(x, y, z); tl.rotation.y = rotY;
+  const hm = getMat(0x2b303a, 0.65, 0.25);
+  addMesh(tl, getGeo("tlP", () => new THREE.CylinderGeometry(0.11, 0.14, 3.2, 6)), hm, 0, 1.6, 0);
+  addMesh(tl, getGeo("tlB", () => new THREE.BoxGeometry(0.44, 1.2, 0.4)), hm, 0, 2.95, 0);
+  const bGeo = getGeo("tlL", () => new THREE.SphereGeometry(0.12, 7, 5));
+  const r = addMesh(tl, bGeo, new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0xd90429, emissiveIntensity: 0.6 }), 0, 3.28, 0.21, 0, 0, 0, false, false);
+  const yB = addMesh(tl, bGeo, new THREE.MeshStandardMaterial({ color: 0xffbe0b, emissive: 0xff9f1c, emissiveIntensity: 0.6 }), 0, 2.95, 0.21, 0, 0, 0, false, false);
+  const gr = addMesh(tl, bGeo, new THREE.MeshStandardMaterial({ color: 0x38b000, emissive: 0x2ec4b6, emissiveIntensity: 0.6 }), 0, 2.62, 0.21, 0, 0, 0, false, false);
+  trafficLights.push({ r, y: yB, g: gr });
+  scene.add(tl);
+}
+
+const drivable = (x, z, mg = 0.85) => {
+  if (Math.abs(x) > 33.2 - mg || Math.abs(z) > 33.2 - mg) return false;
+  for (const ix of innerCoords) for (const iz of innerCoords) {
+    if (Math.abs(x - ix) < 5 + mg && Math.abs(z - iz) < 5 + mg) return false;
+  }
+  return !hitCollider(x, z, mg);
+};
+const walkable = (x, z) => Math.abs(x) <= 33.5 && Math.abs(z) <= 33.5 && !hitCollider(x, z, 0.35);
+
+function buildRoadGraph() {
+  const grid = [];
+  for (let gx = 0; gx < 3; gx++) {
+    grid[gx] = [];
+    for (let gz = 0; gz < 3; gz++) {
+      const idx = roadNodes.length;
+      roadNodes.push({ pos: new THREE.Vector3(gridCoords[gx], TOP_Y, gridCoords[gz] + (gx === 1 && gz === 1 ? 3.8 : 0)), nb: [] });
+      grid[gx][gz] = idx;
+    }
+  }
+  for (let gx = 0; gx < 3; gx++) for (let gz = 0; gz < 3; gz++) {
+    const c = grid[gx][gz];
+    if (gx < 2) { const r = grid[gx + 1][gz]; roadNodes[c].nb.push(r); roadNodes[r].nb.push(c); }
+    if (gz < 2) { const d = grid[gx][gz + 1]; roadNodes[c].nb.push(d); roadNodes[d].nb.push(c); }
+  }
+}
+
+function createRig(sc, pc) {
+  const rig = new THREE.Group(), piv = new THREE.Group(); rig.add(piv);
+  addMesh(piv, getGeo("rTor", () => new THREE.BoxGeometry(0.46, 0.62, 0.28)), getMat(sc, 0.8, 0), 0, 0.92, 0);
+  addMesh(piv, getGeo("rHd", () => new THREE.SphereGeometry(0.24, 7, 5)), getMat(0xffcdb2, 0.78, 0), 0, 1.46, 0);
+  const lGeo = getGeo("rLeg", () => new THREE.CylinderGeometry(0.09, 0.08, 0.62, 6)), pMat = getMat(pc, 0.82, 0);
+  const aGeo = getGeo("rArm", () => new THREE.CylinderGeometry(0.065, 0.06, 0.54, 6)), sMat = getMat(0xffcdb2, 0.78, 0);
+  return {
+    rig, piv,
+    lL: addMesh(piv, lGeo, pMat, -0.12, 0.31, 0), rL: addMesh(piv, lGeo, pMat, 0.12, 0.31, 0),
+    lA: addMesh(piv, aGeo, sMat, -0.32, 0.92, 0), rA: addMesh(piv, aGeo, sMat, 0.32, 0.92, 0)
+  };
+}
+
+function spawnNPCs() {
+  const pal = [[0xef476f, 0x26547c], [0x06d6a0, 0x1b4332], [0x118ab2, 0x1d3557], [0xff9f1c, 0x3d348b]];
+  for (let i = 0; i < 8; i++) {
+    const [s, p] = pal[i % 4], r = createRig(s, p), st = i % roadNodes.length;
+    r.rig.position.copy(roadNodes[st].pos); scene.add(r.rig);
+    const nx = roadNodes[st].nb[0];
+    walkers.push({ ...r, prev: st, tgt: nx, tPos: roadNodes[nx].pos.clone(), spd: random(2.3, 3.3), ph: random(TWO_PI), fly: false, vel: new THREE.Vector3(), rec: 0 });
+  }
+  for (let i = 0; i < 4; i++) {
+    const [s, p] = pal[(i + 1) % 4], rd = createRig(s, p); rd.piv.position.set(0, 0.32, -0.05);
+    const bg = new THREE.Group(), wGeo = getGeo("bWhl", () => new THREE.CylinderGeometry(0.35, 0.35, 0.14, 7)), dk = getMat(0x212529, 0.85, 0.1);
+    const fw = addMesh(bg, wGeo, dk, 0, 0.35, 0.7, 0, 0, Math.PI * 0.5);
+    const rw = addMesh(bg, wGeo, dk, 0, 0.35, -0.7, 0, 0, Math.PI * 0.5);
+    addMesh(bg, getGeo("bFrm", () => new THREE.BoxGeometry(0.14, 0.14, 1.3)), getMat(0xffbe0b, 0.55, 0.25), 0, 0.56, 0, -0.12, 0, 0);
+    bg.add(rd.rig);
+    const st = (i * 2) % roadNodes.length, nx = roadNodes[st].nb[0];
+    bg.position.copy(roadNodes[st].pos); scene.add(bg);
+    cyclists.push({ grp: bg, rd, fw, rw, prev: st, tgt: nx, tPos: roadNodes[nx].pos.clone(), spd: random(4.6, 5.8), ph: random(TWO_PI), fly: false, vel: new THREE.Vector3(), rec: 0 });
+  }
+}
+
+function spawnElf() {
+  const elf = createRig(0x2ec4b6, 0x5c3d2e);
+  addMesh(elf.piv, getGeo("eHat", () => new THREE.ConeGeometry(0.28, 0.5, 7)), getMat(0x20a4f3, 0.68, 0.08), 0, 1.86, -0.04, -0.15, 0, 0);
+  const wMat = getGlowMat(0xe0fbfc, 0x72efdd, 0.65, 0.85);
+  const lW = addMesh(elf.piv, getGeo("eWing", () => new THREE.BoxGeometry(0.45, 0.25, 0.04)), wMat, -0.28, 1.12, -0.22, 0, 0.45, 0.25, false, false);
+  const rW = addMesh(elf.piv, getGeo("eWing", () => new THREE.BoxGeometry(0.45, 0.25, 0.04)), wMat, 0.28, 1.12, -0.22, 0, -0.45, -0.25, false, false);
+  elf.rig.position.copy(spawnPos); scene.add(elf.rig);
+  player = { ...elf, lW, rW, spd: 8.8, ph: 0 };
+}
+
+// 4. 空中攝影機左右 0~180° 移動（yawDeg: -90° ~ +90°），上下角度維持不變
+function updateCamera() {
+  const dist = viewSize * 1.48;
+  const sph = new THREE.Spherical(
+    dist,
+    constrain(baseSph.phi + THREE.MathUtils.degToRad(pitchDeg), 0.14, Math.PI * 0.47),
+    baseSph.theta + THREE.MathUtils.degToRad(yawDeg)
+  );
+  camera.position.copy(lookAtPt).add(new THREE.Vector3().setFromSpherical(sph));
+  camera.lookAt(lookAtPt);
+}
+
+function bindEvents() {
+  const dom = renderer.domElement;
+  dom.addEventListener("pointerdown", (e) => { dragging = true; px = e.clientX; py = e.clientY; });
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    yawDeg = constrain(yawDeg - (e.clientX - px) * 0.25, -90, 90);
+    pitchDeg = constrain(pitchDeg - (e.clientY - py) * 0.22, -45, 45);
+    px = e.clientX; py = e.clientY;
+    updateCamera();
+  });
+  window.addEventListener("pointerup", () => dragging = false);
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (k === "w" || e.key === "ArrowUp") keys.w = true;
+    if (k === "a" || e.key === "ArrowLeft") keys.a = true;
+    if (k === "s" || e.key === "ArrowDown") keys.s = true;
+    if (k === "d" || e.key === "ArrowRight") keys.d = true;
+    if (k === "f" && !e.repeat && !activeAct && nearAct && faintTimer <= 0) {
+      activeAct = nearAct;
+      if (activeAct.type === "swing") activeAct.entry.occ = true;
+      else { activeAct.v.driven = true; activeAct.v.drvSpd = 0; }
+    }
+    if ((e.key === "Control" || e.keyCode === 17) && activeAct) {
+      if (activeAct.type === "swing") activeAct.entry.occ = false;
+      else { activeAct.v.driven = false; activeAct.v.drvSpd = 0; }
+      player.rig.visible = true; player.rig.position.copy(activeAct.exit());
+      player.piv.rotation.set(0, 0, 0); player.piv.position.set(0, 0, 0);
+      activeAct = null;
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    const k = e.key.toLowerCase();
+    if (k === "w" || e.key === "ArrowUp") keys.w = false;
+    if (k === "a" || e.key === "ArrowLeft") keys.a = false;
+    if (k === "s" || e.key === "ArrowDown") keys.s = false;
+    if (k === "d" || e.key === "ArrowRight") keys.d = false;
+  });
+}
+
+function mouseWheel(e) { viewSize = constrain(viewSize + e.delta * 0.035, 24, 115); updateCamera(); return false; }
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  if (camera && renderer) { camera.aspect = windowWidth / windowHeight; camera.updateProjectionMatrix(); renderer.setSize(windowWidth, windowHeight); }
+}
+
+function updateDayNight(sec) {
+  const ph = ((sec + timeOffset) % DAY_SEC) / DAY_SEC;
+  const ang = (ph - 0.25) * Math.PI * 2;
+  dirLight.position.set(Math.cos(ang) * 76, Math.max(12, Math.sin(ang) * 76 + 16), 40 * Math.cos(ph * Math.PI));
+
+  const cNight = new THREE.Color(0x0d1b2a), cDay = new THREE.Color(0xcbe8b8), cDusk = new THREE.Color(0xe76f51);
+  const sky = new THREE.Color();
+  let night = 0;
+  if (ph >= 0.22 && ph < 0.30) { const t = (ph - 0.22) / 0.08; sky.lerpColors(cNight, cDay, t); night = 1 - t; }
+  else if (ph >= 0.30 && ph < 0.70) { sky.copy(cDay); night = 0; }
+  else if (ph >= 0.70 && ph < 0.80) { const t = (ph - 0.70) / 0.10; sky.lerpColors(t < 0.5 ? cDay : cDusk, t < 0.5 ? cDusk : cNight, (t % 0.5) * 2); night = t; }
+  else { sky.copy(cNight); night = 1; }
+
+  scene.background.copy(sky); scene.fog.color.copy(sky);
+  dirLight.intensity = 0.2 + (1 - night) * 1.22;
+  hemiLight.intensity = 0.3 + (1 - night) * 0.62;
+  lampBulbs.forEach(m => m.emissiveIntensity = 0.15 + night * 2.0);
+  pointLights.forEach(l => l.intensity = night * l.userData.max);
+  nightWindows.forEach(w => w.mat.emissiveIntensity = w.day + night * (w.night - w.day));
+}
+
+function updateTraffic(sec) {
+  const c = sec % 9, s = c < 4 ? "g" : c < 5.5 ? "y" : "r";
+  trafficLights.forEach(t => {
+    t.g.material.emissiveIntensity = s === "g" ? 1.4 : 0.1;
+    t.y.material.emissiveIntensity = s === "y" ? 1.4 : 0.1;
+    t.r.material.emissiveIntensity = s === "r" ? 1.4 : 0.1;
+  });
+}
+
+function updateSwings(sec) { swings.forEach(s => s.piv.rotation.x = sin(sec * 2.5 + s.off) * (s.occ ? 0.55 : 0.32)); }
+
+function updateFountain(dt, sec) {
+  if (waterRing) { const s = 0.85 + Math.sin(sec * 3.2) * 0.18; waterRing.scale.set(s, s, 1); }
+  drops.forEach(d => {
+    const t = (sec * 2.4 + d.ph) % 1;
+    d.m.position.set(Math.cos(d.a) * (0.35 + t * 1.4), 2.5 + Math.sin(t * Math.PI) * 0.9 - t, Math.sin(d.a) * (0.35 + t * 1.4));
+  });
+}
+
+function stepMove(obj, cur, tgt, spd, dt) {
+  const v = new THREE.Vector3().subVectors(tgt, cur); v.y = 0;
+  const d = v.length();
+  if (d < 0.28) { cur.set(tgt.x, TOP_Y, tgt.z); return true; }
+  v.normalize(); cur.addScaledVector(v, Math.min(spd * dt, d)); cur.y = TOP_Y;
+  let diff = atan2(v.x, v.z) - obj.rotation.y;
+  while (diff > PI) diff -= TWO_PI; while (diff < -PI) diff += TWO_PI;
+  obj.rotation.y += diff * Math.min(1, dt * 10);
+  return false;
+}
+
+function updateWalkers(dt) {
+  walkers.forEach(w => {
+    if (w.fly) {
+      w.vel.y -= 28 * dt; w.rig.position.addScaledVector(w.vel, dt); w.piv.rotation.x += 8 * dt;
+      if (w.rig.position.y <= TOP_Y) { w.rig.position.y = TOP_Y; w.fly = false; w.piv.rotation.set(Math.PI * 0.5, 0, 0); }
+      return;
+    }
+    if (w.rec > 0) { if ((w.rec -= dt) <= 0) w.piv.rotation.set(0, 0, 0); return; }
+    if (stepMove(w.rig, w.rig.position, w.tPos, w.spd, dt)) {
+      const nbs = roadNodes[w.tgt].nb.filter(n => n !== w.prev);
+      const nx = (nbs.length ? nbs : roadNodes[w.tgt].nb)[floor(random(nbs.length || roadNodes[w.tgt].nb.length))];
+      w.prev = w.tgt; w.tgt = nx; w.tPos = roadNodes[nx].pos.clone();
+    }
+    w.ph += dt * w.spd * 3.2;
+    const sw = sin(w.ph) * 0.55;
+    w.lL.rotation.x = sw; w.rL.rotation.x = -sw; w.lA.rotation.x = -sw * 0.8; w.rA.rotation.x = sw * 0.8;
+  });
+}
+
+function updateCyclists(dt) {
+  cyclists.forEach(c => {
+    if (c.fly) {
+      c.vel.y -= 28 * dt; c.grp.position.addScaledVector(c.vel, dt); c.grp.rotation.z += 8 * dt;
+      if (c.grp.position.y <= TOP_Y) { c.grp.position.y = TOP_Y; c.fly = false; c.grp.rotation.set(0, c.grp.rotation.y, Math.PI * 0.5); }
+      return;
+    }
+    if (c.rec > 0) { if ((c.rec -= dt) <= 0) c.grp.rotation.set(0, c.grp.rotation.y, 0); return; }
+    if (stepMove(c.grp, c.grp.position, c.tPos, c.spd, dt)) {
+      const nbs = roadNodes[c.tgt].nb.filter(n => n !== c.prev);
+      const nx = (nbs.length ? nbs : roadNodes[c.tgt].nb)[floor(random(nbs.length || roadNodes[c.tgt].nb.length))];
+      c.prev = c.tgt; c.tgt = nx; c.tPos = roadNodes[nx].pos.clone();
+    }
+    c.fw.rotation.x += c.spd * dt * 2.8; c.rw.rotation.x += c.spd * dt * 2.8;
+  });
+}
+
+function updateVehicles(dt) {
+  vehicles.forEach(v => {
+    if (!v.driven) {
+      v.prog += v.spd * dt;
+      const side = v.rad * 2, per = side * 4, d = ((v.prog % per) + per) % per;
+      const seg = Math.floor(d / side), off = d - seg * side, r = v.rad;
+      let x = 0, z = 0, ry = 0;
+      if (v.dir === 1) {
+        if (seg === 0) { x = -r + off; z = -r; ry = Math.PI * 0.5; }
+        else if (seg === 1) { x = r; z = -r + off; ry = 0; }
+        else if (seg === 2) { x = r - off; z = r; ry = -Math.PI * 0.5; }
+        else { x = -r; z = r - off; ry = Math.PI; }
+      } else {
+        if (seg === 0) { x = -r; z = -r + off; ry = 0; }
+        else if (seg === 1) { x = -r + off; z = r; ry = Math.PI * 0.5; }
+        else if (seg === 2) { x = r; z = r - off; ry = Math.PI; }
+        else { x = r - off; z = -r; ry = -Math.PI * 0.5; }
+      }
+      v.mesh.position.set(x, TOP_Y, z); v.mesh.rotation.y = ry; v.rotY = ry; v.curSpd = v.spd;
+    }
+    if (v.curSpd > 1.2) {
+      const hr = v.moto ? 1.2 : 1.7;
+      walkers.forEach(w => { if (!w.fly && w.rec <= 0 && Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z) < hr) { w.fly = true; w.rec = 2.4; w.vel.set(random(-8, 8), 12, random(-8, 8)); } });
+      cyclists.forEach(c => { if (!c.fly && c.rec <= 0 && Math.hypot(c.grp.position.x - v.mesh.position.x, c.grp.position.z - v.mesh.position.z) < hr) { c.fly = true; c.rec = 2.4; c.vel.set(random(-8, 8), 12, random(-8, 8)); } });
+      if (player && !v.driven && !activeAct && faintTimer <= 0 && invulnTimer <= 0 && Math.hypot(player.rig.position.x - v.mesh.position.x, player.rig.position.z - v.mesh.position.z) < hr) {
+        faintTimer = 2.4;
+      }
+    }
+  });
+}
+
+function updatePlayer(dt, sec) {
+  if (!player) return;
+  if (invulnTimer > 0) { invulnTimer = Math.max(0, invulnTimer - dt); player.rig.visible = Math.floor(invulnTimer * 12) % 2 === 0; }
+  if (faintTimer > 0) {
+    faintTimer -= dt; player.piv.rotation.z = Math.PI * 0.5;
+    if (faintTimer <= 0) { faintTimer = 0; invulnTimer = 2.0; player.piv.rotation.set(0, 0, 0); player.rig.position.copy(spawnPos); }
+    return;
+  }
+
+  nearAct = !activeAct ? interactables.find(it => !(it.type === "swing" && it.entry.occ) && Math.hypot(it.pos().x - player.rig.position.x, it.pos().z - player.rig.position.z) < 3.2) || null : null;
+
+  const flap = sin(sec * 12) * 0.25;
+  player.lW.rotation.y = 0.45 + flap; player.rW.rotation.y = -0.45 - flap;
+
+  if (activeAct && activeAct.type === "swing") {
+    const wp = activeAct.pos(); player.rig.position.set(wp.x, wp.y - 0.15, wp.z);
+    player.piv.rotation.x = activeAct.entry.piv.rotation.x * 0.65;
+    return;
+  }
+  if (activeAct) {
+    const v = activeAct.v;
+    player.rig.visible = activeAct.type === "moto";
+    player.rig.position.set(v.mesh.position.x, TOP_Y + 0.35, v.mesh.position.z);
+    player.rig.rotation.y = v.rotY;
+    const acc = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), trn = (keys.a ? 1 : 0) - (keys.d ? 1 : 0);
+    v.drvSpd = acc !== 0 ? constrain(v.drvSpd + acc * 22 * dt, -7, 12.5) : v.drvSpd * Math.pow(0.08, dt);
+    if (Math.abs(v.drvSpd) > 0.1 || trn !== 0) v.rotY += trn * 2.3 * dt * (v.drvSpd >= -0.05 ? 1 : -1);
+    const nx = v.mesh.position.x + Math.sin(v.rotY) * v.drvSpd * dt, nz = v.mesh.position.z + Math.cos(v.rotY) * v.drvSpd * dt;
+    if (drivable(nx, v.mesh.position.z, 0.8)) v.mesh.position.x = nx;
+    if (drivable(v.mesh.position.x, nz, 0.8)) v.mesh.position.z = nz;
+    v.curSpd = Math.abs(v.drvSpd); v.mesh.rotation.y = v.rotY;
+    return;
+  }
+
+  player.rig.visible = true; player.piv.rotation.x = 0;
+  const fIn = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), rIn = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+  if (fIn !== 0 || rIn !== 0) {
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+    const rgt = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const dir = new THREE.Vector3().addScaledVector(fwd, fIn).addScaledVector(rgt, rIn).normalize();
+    const nx = player.rig.position.x + dir.x * player.spd * dt, nz = player.rig.position.z + dir.z * player.spd * dt;
+    if (walkable(nx, player.rig.position.z)) player.rig.position.x = nx;
+    if (walkable(player.rig.position.x, nz)) player.rig.position.z = nz;
+    let diff = atan2(dir.x, dir.z) - player.rig.rotation.y;
+    while (diff > PI) diff -= TWO_PI; while (diff < -PI) diff += TWO_PI;
+    player.rig.rotation.y += diff * Math.min(1, dt * 14);
+    player.ph += dt * 14; const sw = sin(player.ph) * 0.7;
+    player.lL.rotation.x = sw; player.rL.rotation.x = -sw;
+  }
+}

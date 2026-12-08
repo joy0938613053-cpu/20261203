@@ -11,15 +11,17 @@ const lookAtPt = new THREE.Vector3(0, 2.5, 0);
 
 // 單一完整擴建大平台 116x116（無凸出支線）
 const PLAT_SIZE = 116, HALF_PLAT = 58, PLAT_H = 2.6, TOP_Y = 2.6, DAY_SEC = 480;
-const gridCoords = [-44, -26, 0, 26, 44];
+const gridCoords = [-52, -28, -18, 18, 28, 52];
 let timeOffset = 135, lastMs = 0, toastTimer = null;
 
 const geoPool = new Map(), matPool = new Map();
 const lampBulbs = [], pointLights = [], nightWindows = [];
 const walkers = [], vehicles = [], trafficLights = [];
 const roadNodes = [], swings = [], colliders = [], drops = [], interactables = [];
-let ferrisWheel = null, ferrisCabins = [], carouselGrp = null, pirateShip = null, balloons = [];
+let ferrisWheel = null, ferrisCabins = [], carouselGrp = null, pirateShip = null, dropCar = null, coasterCar = null, hotBalloon = null, balloons = [];
 let waterRing = null, player = null, activeAct = null, nearAct = null;
+let fpvDist = 0, mouseX = innerWidth / 2;
+const showMe = () => !fpv || fpvDist > 0.6;
 let faintTimer = 0, invulnTimer = 0, slideT = 0;
 
 const spawnPos = new THREE.Vector3(-2.1, TOP_Y, 7.6);
@@ -68,13 +70,8 @@ const hitOtherVehicle = (x, z, r, skipV) => {
   }
   return false;
 };
-const onZebra = (x, z, mg = 0) => {
-  for (const mid of [-13, 13]) {
-    if (Math.abs(x) < 2.6 + mg && Math.abs(z - mid) < 5.0 + mg) return true;
-    if (Math.abs(z) < 2.6 + mg && Math.abs(x - mid) < 5.0 + mg) return true;
-  }
-  return false;
-};
+const RD = [-23, 23]; // 道路中心線（寬 7）
+const onZebra = (x, z, m = 0) => RD.some(a => RD.some(b => (Math.abs(x - a) < 3.5 + m && Math.abs(Math.abs(z - b) - 5) < 1.5 + m) || (Math.abs(z - b) < 3.5 + m && Math.abs(Math.abs(x - a) - 5) < 1.5 + m)));
 // 公園範圍 (-13, -13) 設有圍欄，禁止汽機車駛入
 const inPark = (x, z, mg = 0) => Math.abs(x + 13) < 5.1 + mg && Math.abs(z + 13) < 5.1 + mg;
 const onPlatform = (x, z, mg = 0.4) => Math.abs(x) <= HALF_PLAT - mg && Math.abs(z) <= HALF_PLAT - mg;
@@ -97,13 +94,13 @@ window.addEventListener("load", () => { if (!ready) initWorld(); });
 function initWorld() {
   if (ready || typeof THREE === "undefined") return;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcbe8b8);
-  scene.fog = new THREE.Fog(0xcbe8b8, 160, 360);
+  scene.background = new THREE.Color(0xbfdcf2);
+  scene.fog = new THREE.Fog(0xbfdcf2, 160, 360);
 
   camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 500);
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.id = "three-canvas";
@@ -129,6 +126,7 @@ function initWorld() {
   buildInnerZones();
   buildCentralFountain();
   populateExpandedCity();
+  mergeStatic();
   buildRoadGraph();
   spawnNPCsAndDrivers();
   spawnElf();
@@ -157,30 +155,34 @@ function draw() {
   renderer.render(scene, camera);
 }
 
-// 1. 單一大平台 116x116 + 清晰斑馬線（前方完全暢通無建築阻擋）
+// 地面：草地、鋪面、人行道、道路與標線
+const slab = (w, d, c, x, z, y = 0.02, h = 0.02) => addMesh(scene, getGeo(`s${w}_${d}_${h}`, () => new THREE.BoxGeometry(w, h, d)), getMat(c, 0.9, 0), x, TOP_Y + y - h / 2, z, 0, 0, 0, false, true);
 function buildPlatformAndRoads() {
-  addMesh(scene, getGeo("gnd", () => new THREE.BoxGeometry(280, 1.2, 280)), getMat(0xb7e89b, 0.9, 0), 0, -0.6, 0, 0, 0, 0, false, true);
-  const sideMat = getMat(0x98dc76, 0.85, 0), topMat = getMat(0x646b73, 0.86, 0.04);
-  const plat = new THREE.Mesh(getGeo("mainPlat", () => new THREE.BoxGeometry(PLAT_SIZE, PLAT_H, PLAT_SIZE)), [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
-  plat.position.set(0, PLAT_H * 0.5, 0); plat.castShadow = true; plat.receiveShadow = true;
-  scene.add(plat);
-
-  const blkGeo = getGeo("blkTile", () => new THREE.BoxGeometry(14, 0.02, 14)), blkMat = getMat(0x525860, 0.88, 0.04);
-  for (const gx of [-26, 0, 26]) for (const gz of [-26, 0, 26]) addMesh(scene, blkGeo, blkMat, gx, TOP_Y + 0.01, gz, 0, 0, 0, false, true);
-
-  const wM = getMat(0xf8f9fa, 0.75, 0.02), bM = getMat(0x1b1f23, 0.82, 0.05), dM = getMat(0xadb5bd, 0.8, 0.02);
-  const zZ = getGeo("zStrZ", () => new THREE.BoxGeometry(5.2, 0.025, 1.1)), zX = getGeo("zStrX", () => new THREE.BoxGeometry(1.1, 0.025, 5.2));
-  const dZ = getGeo("dZ", () => new THREE.BoxGeometry(0.18, 0.02, 1.6)), dX = getGeo("dX", () => new THREE.BoxGeometry(1.6, 0.02, 0.18));
-  for (const mid of [-13, 13]) {
-    for (let i = 0; i < 8; i++) {
-      const off = -4.375 + i * 1.25;
-      addMesh(scene, zZ, i % 2 === 0 ? wM : bM, 0, TOP_Y + 0.015, mid + off, 0, 0, 0, false, true);
-      addMesh(scene, zX, i % 2 === 0 ? wM : bM, mid + off, TOP_Y + 0.015, 0, 0, 0, 0, false, true);
-    }
-    for (const outer of [-26, 26, -44, 44]) for (const d of [-3, 0, 3]) {
-      addMesh(scene, dZ, dM, outer, TOP_Y + 0.015, mid + d, 0, 0, 0, false, true);
-      addMesh(scene, dX, dM, mid + d, TOP_Y + 0.015, outer, 0, 0, 0, false, true);
-    }
+  addMesh(scene, new THREE.BoxGeometry(280, 1.2, 280), getMat(0x86ad5c, 1, 0), 0, -0.6, 0, 0, 0, 0, false, true);
+  addMesh(scene, new THREE.BoxGeometry(PLAT_SIZE, PLAT_H, PLAT_SIZE), getMat(0x8a6a48, 1, 0), 0, PLAT_H / 2 - 0.02, 0, 0, 0, 0, false, true);
+  slab(116, 116, 0x7fae52, 0, 0, 0);
+  const pave = [0xd8c7a6, 0xcdb592, 0xe3d6bb];
+  for (let x = -16; x <= 16; x += 4) for (let z = -16; z <= 16; z += 4) slab(3.94, 3.94, pave[Math.abs(x * 3 + z) / 4 % 3 | 0], x, z, 0.012);
+  const green = [0x6f9e45, 0x93bd5c, 0xa7b95a, 0x5f9150, 0xb59a6a], petal = [0xffffff, 0xffd23f, 0xf26ca7, 0xa98bf5];
+  const disc = new THREE.CircleGeometry(1, 9), bud = new THREE.OctahedronGeometry(0.13);
+  for (let i = 0; i < 520; i++) {
+    const x = _rand(-56, 56), z = _rand(-56, 56);
+    if (Math.max(Math.abs(x), Math.abs(z)) < 29 || RD.some(r => Math.abs(x - r) < 7 || Math.abs(z - r) < 7)) continue;
+    const p = addMesh(scene, disc, getMat(green[i % 5], 1, 0), x, TOP_Y + 0.004 + (i % 7) * 0.0005, z, -_PI / 2, 0, 0, false, true);
+    p.scale.setScalar(_rand(0.6, 2));
+    if (i % 2) addMesh(scene, bud, getMat(petal[i % 4]), x, TOP_Y + 0.12, z, 0, 0, 0, false, false);
+  }
+  for (const r of RD) {
+    for (const s of [-4.1, 4.1]) { slab(1.2, 116, 0xbdb8ae, r + s, 0, 0.03); slab(116, 1.2, 0xbdb8ae, 0, r + s, 0.031); }
+    slab(7, 116, 0x4a4f55, r, 0, 0.04); slab(116, 7, 0x4a4f55, 0, r, 0.041);
+  }
+  for (const r of RD) for (let t = -56; t <= 56; t += 2) {
+    if (RD.some(c => Math.abs(t - c) < 7)) continue;
+    for (const s of [-0.12, 0.12]) { slab(0.1, 2, 0xf2c230, r + s, t, 0.05); slab(2, 0.1, 0xf2c230, t, r + s, 0.05); }
+    for (const s of [-3.2, 3.2]) { slab(0.12, 2, 0xeeeeee, r + s, t, 0.05); slab(2, 0.12, 0xeeeeee, t, r + s, 0.05); }
+  }
+  for (const a of RD) for (const b of RD) for (const s of [-5, 5]) for (let k = -3; k <= 3; k++) {
+    slab(0.5, 3, 0xf5f5f5, a + k, b + s, 0.055); slab(3, 0.5, 0xf5f5f5, a + s, b + k, 0.055);
   }
 }
 
@@ -290,12 +292,14 @@ function buildInnerZones() {
     addMesh(arc, getGeo("pbBody", () => new THREE.BoxGeometry(1.3, 2.3, 1.3)), getMat(c, 0.6, 0.12), px, 1.15, -1.8);
     addMesh(arc, getGeo("pbScr", () => new THREE.BoxGeometry(0.55, 0.45, 0.1)), getGlowMat(0xffffff, 0xff70a6, 0.85, 1, true), px - 0.25, 1.4, -1.1, 0, 0, 0, false, false);
     addCollider(13 + px, 11.2, 0.68, 0.68);
+    interactables.push({ type: "play", label: "拍貼機", msg: () => "📸 喀嚓！拍貼完成", pos: () => new THREE.Vector3(13 + px, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + px, TOP_Y, 12.7) });
   });
   [0xffbe0b, 0x8338ec, 0xff595e].forEach((c, i) => {
     const cx = 1.0 + i * 1.3;
     addMesh(arc, getGeo("cwBase", () => new THREE.BoxGeometry(1.05, 0.95, 1.0)), getMat(c, 0.58, 0.15), cx, 0.475, -1.6);
     addMesh(arc, getGeo("cwTop", () => new THREE.BoxGeometry(1.0, 1.05, 0.95)), aGlass, cx, 1.48, -1.6, 0, 0, 0, false, true);
     addCollider(13 + cx, 11.4, 0.55, 0.52);
+    interactables.push({ type: "play", label: "夾娃娃機", msg: () => Math.random() < 0.4 ? "🧸 夾到娃娃了！" : "😢 差一點，Ctrl 後再按 F", pos: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7) });
   });
   scene.add(arc);
 }
@@ -393,52 +397,113 @@ function createFerrisWheel(x, y, z, rotY = 0) {
   g.add(wheel); ferrisWheel = wheel; scene.add(g); addCollider(x, z, 2.4, 2.0);
 }
 
-// 摩天輪旁的新增「夢幻遊樂園」（大門監票所＋旋轉木馬＋海盜船＋彩旗地坪）
+// 擴大夢幻遊樂園（含護欄、城堡元素、摩天輪、旋轉木馬、海盜船、雲霄飛車、大怒神）
 function createAmusementPark(cx, cz) {
   const g = new THREE.Group(); g.position.set(cx, TOP_Y, cz);
-  addMesh(g, new THREE.BoxGeometry(18, 0.04, 18), getMat(0xffe5ec, 0.85, 0), 0, 0.02, 0, 0, 0, 0, false, true);
+  // 繽紛棋盤磚地坪 (28 x 30)
+  addMesh(g, new THREE.BoxGeometry(28, 0.04, 30), getMat(0xffe5ec, 0.85, 0), 0, 0.02, 0, 0, 0, 0, false, true);
+  addMesh(g, new THREE.BoxGeometry(24, 0.05, 26), getMat(0xfff0f3, 0.85, 0), 0, 0.025, 0, 0, 0, 0, false, true);
 
-  // 1. 遊樂園大門與監票所
-  const archM = getMat(0xff477e, 0.6, 0.15), goldG = getGlowMat(0xffd166, 0xffb703, 0.85, 1, true);
-  addMesh(g, new THREE.CylinderGeometry(0.25, 0.3, 4.2, 8), archM, -3.2, 2.1, 7.6);
-  addMesh(g, new THREE.CylinderGeometry(0.25, 0.3, 4.2, 8), archM, 3.2, 2.1, 7.6);
-  addMesh(g, new THREE.BoxGeometry(7.2, 0.9, 0.5), goldG, 0, 4.3, 7.6, 0, 0, 0, false, false);
-  addMesh(g, new THREE.BoxGeometry(2.2, 2.1, 1.8), getMat(0x70d6ff, 0.6, 0.1), -5.0, 1.05, 7.2);
-  addMesh(g, new THREE.ConeGeometry(1.8, 1.1, 4), archM, -5.0, 2.65, 7.2, 0, _PI * 0.25, 0);
-  addCollider(cx - 3.2, cz + 7.6, 0.4, 0.4); addCollider(cx + 3.2, cz + 7.6, 0.4, 0.4); addCollider(cx - 5.0, cz + 7.2, 1.1, 1.0);
+  // 四周護欄（南側留大門入口）
+  const fM = getMat(0xff8fab, 0.65, 0.15), pG = getGeo("apPost", () => new THREE.CylinderGeometry(0.1, 0.12, 1.0, 6));
+  addMesh(g, new THREE.BoxGeometry(28, 0.14, 0.14), fM, 0, 0.72, -15);
+  addMesh(g, new THREE.BoxGeometry(0.14, 0.14, 30), fM, -14, 0.72, 0);
+  addMesh(g, new THREE.BoxGeometry(0.14, 0.14, 30), fM, 14, 0.72, 0);
+  addMesh(g, new THREE.BoxGeometry(10, 0.14, 0.14), fM, -9, 0.72, 15);
+  addMesh(g, new THREE.BoxGeometry(10, 0.14, 0.14), fM, 9, 0.72, 15);
+  for (let k = -14; k <= 14; k += 3.5) {
+    addMesh(g, pG, fM, k, 0.5, -15, 0, 0, 0, false, false);
+    addMesh(g, pG, fM, -14, 0.5, k, 0, 0, 0, false, false);
+    addMesh(g, pG, fM, 14, 0.5, k, 0, 0, 0, false, false);
+  }
+  addCollider(cx, cz - 15, 14, 0.25); addCollider(cx - 14, cz, 0.25, 15); addCollider(cx + 14, cz, 0.25, 15);
+  addCollider(cx - 9, cz + 15, 5, 0.25); addCollider(cx + 9, cz + 15, 5, 0.25);
 
-  // 2. 旋轉木馬（旋轉頂棚 + 6 匹跳動彩色木馬）
-  const carBase = new THREE.Group(); carBase.position.set(-3.2, 0, -2.0);
-  addMesh(carBase, new THREE.CylinderGeometry(4.0, 4.2, 0.35, 16), getMat(0xffbe0b, 0.6, 0.15), 0, 0.175, 0, 0, 0, 0, false, true);
-  addMesh(carBase, new THREE.CylinderGeometry(0.5, 0.6, 3.6, 10), getMat(0xff70a6, 0.5, 0.2), 0, 1.9, 0);
-  carouselGrp = new THREE.Group(); carouselGrp.position.set(0, 0, 0);
-  addMesh(carouselGrp, new THREE.ConeGeometry(4.4, 1.6, 12), getGlowMat(0xff595e, 0xff70a6, 0.35, 1, true), 0, 4.4, 0);
+  // 1. 城堡風格遊樂園大門與監票所
+  const archM = getMat(0xff477e, 0.6, 0.15), goldG = getGlowMat(0xffd166, 0xffb703, 0.9, 1, true);
+  const casW = getMat(0xf8f9fa, 0.75, 0.05), casR = getMat(0x7209b7, 0.6, 0.2);
+  for (const sx of [-3.6, 3.6]) {
+    addMesh(g, new THREE.CylinderGeometry(0.55, 0.65, 4.8, 8), casW, sx, 2.4, 14.5);
+    addMesh(g, new THREE.ConeGeometry(0.85, 1.8, 8), casR, sx, 5.7, 14.5);
+  }
+  addMesh(g, new THREE.BoxGeometry(7.2, 1.0, 0.6), goldG, 0, 4.4, 14.5, 0, 0, 0, false, false);
+  addMesh(g, new THREE.BoxGeometry(2.2, 2.1, 1.8), getMat(0x70d6ff, 0.6, 0.1), -6.0, 1.05, 13.8);
+  addMesh(g, new THREE.ConeGeometry(1.8, 1.1, 4), archM, -6.0, 2.65, 13.8, 0, _PI * 0.25, 0);
+  addCollider(cx - 3.6, cz + 14.5, 0.7, 0.7); addCollider(cx + 3.6, cz + 14.5, 0.7, 0.7); addCollider(cx - 6.0, cz + 13.8, 1.1, 1.0);
+
+  // 2. 夢幻城堡主體（位於樂園後方中央）
+  const cas = new THREE.Group(); cas.position.set(0, 0, -9.5);
+  addMesh(cas, new THREE.BoxGeometry(7.6, 4.4, 4.6), casW, 0, 2.2, 0);
+  addMesh(cas, new THREE.BoxGeometry(3.2, 6.8, 3.2), casW, 0, 3.4, 0);
+  addMesh(cas, new THREE.ConeGeometry(2.3, 3.2, 8), getGlowMat(0x4cc9f0, 0x4895ef, 0.4, 1, true), 0, 8.4, 0);
+  for (const [tx, tz] of [[-3.6, 2.0], [3.6, 2.0], [-3.6, -2.0], [3.6, -2.0]]) {
+    addMesh(cas, new THREE.CylinderGeometry(0.75, 0.85, 5.6, 8), casW, tx, 2.8, tz);
+    addMesh(cas, new THREE.ConeGeometry(1.05, 2.0, 8), casR, tx, 6.6, tz);
+  }
+  addMesh(cas, new THREE.BoxGeometry(2.2, 2.4, 0.3), goldG, 0, 1.2, 2.32, 0, 0, 0, false, false);
+  g.add(cas); addCollider(cx, cz - 9.5, 4.2, 2.8);
+
+  // 3. 摩天輪（擺在遊樂園內左側）
+  createFerrisWheel(cx - 8.5, TOP_Y, cz + 1.5, _PI * 0.15);
+
+  // 4. 旋轉木馬（樂園中央偏右）
+  const carBase = new THREE.Group(); carBase.position.set(0, 0, 2.5);
+  addMesh(carBase, new THREE.CylinderGeometry(3.6, 3.8, 0.35, 16), getMat(0xffbe0b, 0.6, 0.15), 0, 0.175, 0, 0, 0, 0, false, true);
+  addMesh(carBase, new THREE.CylinderGeometry(0.45, 0.55, 3.4, 10), getMat(0xff70a6, 0.5, 0.2), 0, 1.8, 0);
+  carouselGrp = new THREE.Group();
+  addMesh(carouselGrp, new THREE.ConeGeometry(4.0, 1.5, 12), getGlowMat(0xff595e, 0xff70a6, 0.35, 1, true), 0, 4.2, 0);
   const horseCols = [0xffffff, 0xffca3a, 0x70d6ff, 0xff70a6, 0x8ac926, 0x9b5de5];
   for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * _TWO_PI, rx = Math.cos(a) * 2.8, rz = Math.sin(a) * 2.8;
-    addMesh(carouselGrp, new THREE.CylinderGeometry(0.05, 0.05, 3.4, 5), goldG, rx, 2.0, rz, 0, 0, 0, false, false);
-    const h = addMesh(carouselGrp, new THREE.BoxGeometry(0.55, 0.55, 1.1), getMat(horseCols[i], 0.6, 0.1), rx, 1.4, rz, 0, -a, 0, false, false);
-    h.userData.baseY = 1.4; h.userData.ph = i;
+    const a = (i / 6) * _TWO_PI, rx = Math.cos(a) * 2.5, rz = Math.sin(a) * 2.5;
+    addMesh(carouselGrp, new THREE.CylinderGeometry(0.05, 0.05, 3.2, 5), goldG, rx, 1.9, rz, 0, 0, 0, false, false);
+    const h = addMesh(carouselGrp, new THREE.BoxGeometry(0.5, 0.5, 1.0), getMat(horseCols[i], 0.6, 0.1), rx, 1.35, rz, 0, -a, 0, false, false);
+    h.userData.baseY = 1.35; h.userData.ph = i;
   }
-  carBase.add(carouselGrp); g.add(carBase);
-  addCollider(cx - 3.2, cz - 2.0, 4.1, 4.1);
+  carBase.add(carouselGrp); g.add(carBase); addCollider(cx, cz + 2.5, 3.8, 3.8);
 
-  // 3. 搖擺海盜船
-  const ps = new THREE.Group(); ps.position.set(4.5, 0, -2.0);
+  // 5. 海盜船（樂園右前）
+  const ps = new THREE.Group(); ps.position.set(8.5, 0, 6.5);
   const pLeg = getMat(0x2b3a4a, 0.5, 0.3);
-  addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, -1.2, 2.2, -1.1, 0, 0, -0.25);
-  addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, 1.2, 2.2, -1.1, 0, 0, 0.25);
-  addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, -1.2, 2.2, 1.1, 0, 0, -0.25);
-  addMesh(ps, new THREE.CylinderGeometry(0.14, 0.18, 4.6, 6), pLeg, 1.2, 2.2, 1.1, 0, 0, 0.25);
-  pirateShip = new THREE.Group(); pirateShip.position.set(0, 4.2, 0);
-  addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.8, 5), pLeg, 0, -1.4, -0.7, 0, 0, 0, false, false);
-  addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.8, 5), pLeg, 0, -1.4, 0.7, 0, 0, 0, false, false);
-  addMesh(pirateShip, new THREE.BoxGeometry(1.3, 0.8, 4.2), getMat(0x8d5524, 0.75, 0.1), 0, -2.8, 0);
-  addMesh(pirateShip, new THREE.BoxGeometry(0.12, 1.6, 1.4), getMat(0xf8f9fa, 0.8, 0), 0, -1.7, 0, 0, 0, 0, false, false);
-  ps.add(pirateShip); g.add(ps);
-  addCollider(cx + 4.5, cz - 2.0, 2.2, 2.4);
+  for (const [lx, lz, rz] of [[-1.1, -1.0, -0.24], [1.1, -1.0, 0.24], [-1.1, 1.0, -0.24], [1.1, 1.0, 0.24]]) {
+    addMesh(ps, new THREE.CylinderGeometry(0.13, 0.17, 4.4, 6), pLeg, lx, 2.1, lz, 0, 0, rz);
+  }
+  pirateShip = new THREE.Group(); pirateShip.position.set(0, 4.0, 0);
+  addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), pLeg, 0, -1.3, -0.6, 0, 0, 0, false, false);
+  addMesh(pirateShip, new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), pLeg, 0, -1.3, 0.6, 0, 0, 0, false, false);
+  addMesh(pirateShip, new THREE.BoxGeometry(1.2, 0.75, 3.8), getMat(0x8d5524, 0.75, 0.1), 0, -2.6, 0);
+  addMesh(pirateShip, new THREE.BoxGeometry(0.12, 1.5, 1.3), getMat(0xf8f9fa, 0.8, 0), 0, -1.6, 0, 0, 0, 0, false, false);
+  ps.add(pirateShip); g.add(ps); addCollider(cx + 8.5, cz + 6.5, 2.0, 2.2);
 
+  // 6. 大怒神（高聳霓虹自由落體塔＋上下急墜環形座艙）
+  const dtGrp = new THREE.Group(); dtGrp.position.set(9.2, 0, -4.5);
+  addMesh(dtGrp, new THREE.CylinderGeometry(0.65, 0.85, 16.5, 8), getMat(0x2b3a4a, 0.45, 0.45), 0, 8.25, 0);
+  addMesh(dtGrp, new THREE.CylinderGeometry(0.7, 0.7, 14.5, 8), getGlowMat(0x7209b7, 0xf72585, 0.85, 1, true), 0, 8.5, 0, 0, 0, 0, false, false);
+  addMesh(dtGrp, new THREE.ConeGeometry(1.4, 1.8, 8), goldG, 0, 17.2, 0, 0, 0, 0, false, false);
+  dropCar = new THREE.Group(); dropCar.position.set(0, 2.0, 0);
+  addMesh(dropCar, new THREE.TorusGeometry(1.45, 0.32, 6, 12), getGlowMat(0xffbe0b, 0xff595e, 0.7, 1, true), 0, 0, 0, _PI * 0.5, 0, 0, false, false);
+  dtGrp.add(dropCar); g.add(dtGrp); addCollider(cx + 9.2, cz - 4.5, 1.8, 1.8);
+
+  // 7. 雲霄飛車（高架起伏彩色軌道＋飛馳列車）
+  const rcGrp = new THREE.Group(); rcGrp.position.set(-9.3, 0, -8.0); rcGrp.scale.set(0.9, 1, 0.9);
+  const rcMat = getGlowMat(0x00bbf9, 0x00f5d4, 0.65, 1, true);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * _TWO_PI, rx = Math.cos(a) * 4.5, rz = Math.sin(a) * 3.2;
+    const h = 3.2 + Math.sin(a * 2) * 1.4;
+    addMesh(rcGrp, new THREE.CylinderGeometry(0.08, 0.1, h, 5), pLeg, rx, h * 0.5, rz, 0, 0, 0, false, false);
+    addMesh(rcGrp, new THREE.BoxGeometry(0.45, 0.22, 1.6), rcMat, rx, h, rz, 0, -a, 0, false, false);
+  }
+  coasterCar = new THREE.Group();
+  addMesh(coasterCar, new THREE.BoxGeometry(0.75, 0.5, 1.5), getGlowMat(0xff595e, 0xffca3a, 0.8, 1, true), 0, 0.25, 0, 0, 0, 0, false, false);
+  rcGrp.add(coasterCar); g.add(rcGrp); addCollider(cx - 9.3, cz - 8.0, 4.4, 3.5);
   scene.add(g);
+  const ride = (label, x, z, seat, off) => interactables.push({ type: "ride", label, off, seat, pos: () => new THREE.Vector3(cx + x, TOP_Y, cz + z), exit: () => new THREE.Vector3(cx + x, TOP_Y, cz + z) });
+  const low = () => ferrisCabins.reduce((a, b) => a.getWorldPosition(_v1).y < b.getWorldPosition(_v3).y ? a : b);
+  ride("摩天輪", -8.5, 4.8, low, [0, -0.9, 0]);
+  const horse = carouselGrp.children.find(c => c.userData.baseY !== undefined);
+  ride("旋轉木馬", 0, 7.3, () => horse, [0, -0.4, 0]);
+  ride("海盜船", 8.5, 10, () => pirateShip, [0, -2.8, 1.2]);
+  ride("大怒神", 9.2, -1.6, () => dropCar, [0, -0.6, 1.45]);
+  ride("雲霄飛車", -9.3, -3.4, () => coasterCar, [0, 0, 0]);
 }
 
 // 10 棟完全不重樣的房屋／商店／城市設施（style 0~9）
@@ -567,10 +632,10 @@ function createUtilityPolesAndWires() {
   const poleGeo = getGeo("upPole", () => new THREE.CylinderGeometry(0.1, 0.14, 4.4, 6)), crossGeo = getGeo("upCross", () => new THREE.BoxGeometry(1.3, 0.1, 0.1));
   const insGeo = getGeo("upIns", () => new THREE.CylinderGeometry(0.04, 0.04, 0.18, 5));
   const chains = [
-    [[-19.6, -19.6], [-6.4, -19.6], [6.4, -19.6], [19.6, -19.6]],
-    [[-19.6, 19.6], [-6.4, 19.6], [6.4, 19.6], [19.6, 19.6]],
-    [[-19.6, -19.6], [-19.6, -6.4], [-19.6, 6.4], [-19.6, 19.6]],
-    [[19.6, -19.6], [19.6, -6.4], [19.6, 6.4], [19.6, 19.6]]
+    [[-17, -17], [-6.4, -17], [6.4, -17], [17, -17]],
+    [[-17, 17], [-6.4, 17], [6.4, 17], [17, 17]],
+    [[-17, -17], [-17, -6.4], [-17, 6.4], [-17, 17]],
+    [[17, -17], [17, -6.4], [17, 6.4], [17, 17]]
   ];
   const placed = new Set();
   chains.forEach((pts) => {
@@ -713,62 +778,124 @@ function createCabin(x, y, z) {
 }
 
 // 擴建城市：保留斑馬線通道完全暢通 + 摩天輪旁遊樂園 + 10 棟不同樣式建築
+// 連棟住戶＋騎樓（1F 遮雨走廊圓柱＋繽紛樓層與發光窗）
+function createRowHouses(x, z, rotY = 0) {
+  const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rotY;
+  const cols = [0xffadad, 0xffd6a5, 0xcaffbf, 0x9bf6ff], winG = getGlowMat(0xfff3b0, 0xffb703, 0.75, 0.95, true);
+  const colM = getMat(0xe2e8f0, 0.75, 0.05);
+  for (let i = 0; i < 4; i++) {
+    const ox = -4.5 + i * 3.0;
+    addMesh(g, new THREE.BoxGeometry(2.9, 2.2, 2.8), getMat(0xf8f9fa, 0.8, 0), ox, 1.1, -0.5);
+    addMesh(g, new THREE.BoxGeometry(2.9, 3.2 + (i % 2) * 0.9, 3.8), getMat(cols[i], 0.75, 0.05), ox, 3.8, 0);
+    addMesh(g, new THREE.BoxGeometry(2.2, 1.2, 3.92), winG, ox, 3.6, 0, 0, 0, 0, false, true);
+    addMesh(g, new THREE.CylinderGeometry(0.14, 0.16, 2.2, 6), colM, ox - 1.2, 1.1, 1.75, 0, 0, 0, false, false);
+    addMesh(g, new THREE.CylinderGeometry(0.14, 0.16, 2.2, 6), colM, ox + 1.2, 1.1, 1.75, 0, 0, 0, false, false);
+  }
+  scene.add(g);
+  const rot90 = Math.abs(Math.sin(rotY)) > 0.5;
+  addCollider(x, z, rot90 ? 2.1 : 6.1, rot90 ? 6.1 : 2.1);
+}
+
+// 傳統寺廟（紅柱、飛簷金頂、發光紅燈籠、香爐）
+function createTemple(x, z, rotY = 0) {
+  const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rotY;
+  const red = getMat(0xc1121f, 0.65, 0.1), gold = getGlowMat(0xffd166, 0xffb703, 0.85, 1, true), st = getMat(0xe2e8f0, 0.8, 0.05);
+  addMesh(g, new THREE.BoxGeometry(7.2, 0.45, 5.8), st, 0, 0.225, 0, 0, 0, 0, false, true);
+  addMesh(g, new THREE.BoxGeometry(5.6, 2.8, 4.2), red, 0, 1.85, -0.3);
+  addMesh(g, new THREE.ConeGeometry(4.6, 1.5, 4), red, 0, 4.0, -0.3, 0, _PI * 0.25, 0);
+  addMesh(g, new THREE.ConeGeometry(3.1, 1.3, 4), gold, 0, 5.1, -0.3, 0, _PI * 0.25, 0);
+  for (const px of [-2.4, 2.4]) {
+    addMesh(g, new THREE.CylinderGeometry(0.16, 0.18, 2.8, 8), red, px, 1.85, 2.2);
+    addMesh(g, new THREE.SphereGeometry(0.28, 8, 6), getGlowMat(0xff4d4d, 0xff0000, 1.4, 1, true), px, 2.9, 2.5, 0, 0, 0, false, false);
+  }
+  addMesh(g, new THREE.CylinderGeometry(0.45, 0.35, 0.8, 8), gold, 0, 0.85, 2.6, 0, 0, 0, false, false);
+  scene.add(g); addCollider(x, z, 3.6, 3.0);
+}
+
+// 超大空中熱氣球
+function createHotAirBalloon(x, y, z) {
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  const cols = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x9b5de5];
+  for (let i = 0; i < 5; i++) {
+    addMesh(g, new THREE.SphereGeometry(4.8 - i * 0.45, 14, 10, i * _PI * 0.4, _PI * 0.45), getGlowMat(cols[i], cols[i], 0.28, 1, true), 0, 4.5, 0, 0, 0, 0, false, false);
+  }
+  addMesh(g, new THREE.SphereGeometry(4.6, 14, 10), getGlowMat(0xff9f1c, 0xff595e, 0.35, 1, true), 0, 4.5, 0, 0, 0, 0, false, false);
+  addMesh(g, new THREE.SphereGeometry(0.9, 8, 6), getGlowMat(0xffd166, 0xff7b00, 1.6, 1, false), 0, 0.4, 0, 0, 0, 0, false, false);
+  addMesh(g, new THREE.BoxGeometry(2.2, 1.5, 2.2), getMat(0x9c6644, 0.85, 0), 0, -2.0, 0, 0, 0, 0, false, false);
+  for (const [rx, rz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) {
+    addMesh(g, new THREE.CylinderGeometry(0.04, 0.04, 2.6, 4), getMat(0x495057, 0.8, 0), rx, -0.3, rz, 0, 0, 0, false, false);
+  }
+  scene.add(g);
+  hotBalloon = g;
+}
+
+function deco(build) {
+  const n = scene.children.length; build();
+  const box = new THREE.Box3().setFromObject(scene.children[n]), s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  slab(s.x + 1.4, s.z + 1.4, 0xcfc6b4, c.x, c.z, 0.025);
+  const bush = getGeo("bush", () => new THREE.IcosahedronGeometry(0.42, 1)), bud = getGeo("bud", () => new THREE.OctahedronGeometry(0.14));
+  for (const i of [-1, 1]) for (const k of [-1, 1]) {
+    const x = c.x + i * (s.x / 2 + 0.45), z = c.z + k * (s.z / 2 + 0.45);
+    addMesh(scene, bush, getMat(0x4d8f45), x, TOP_Y + 0.3, z);
+    addMesh(scene, bud, getMat(i * k > 0 ? 0xff7aa8 : 0xffd23f), x, TOP_Y + 0.72, z);
+  }
+}
 function populateExpandedCity() {
   createCabin(-4.8, TOP_Y, 4.8);
-  createTaipei101(-21.2, TOP_Y, -21.2);
-  createGasStation(-8.5, TOP_Y, -23.5, 0);
-  createFerrisWheel(21.2, TOP_Y, -21.2, -_PI * 0.25);
-  createParkingLot(22.0, TOP_Y, 5.5);
-
-  // 摩天輪旁的新增遊樂園（旋轉木馬＋海盜船＋大門監票所）
-  createAmusementPark(41.5, -33.5);
-
-  // 10 棟完全不重樣的建築物（皆避開斑馬線入口）
-  createUniqueBuilding(0, 8.5, -24.0, 0);          // 1. 便利商店
-  createUniqueBuilding(1, -24.0, 8.5, _PI * 0.5);  // 2. 質感餐廳
-  createUniqueBuilding(2, 8.5, 24.0, _PI);         // 3. 美食廣場大廳
-  createUniqueBuilding(3, -8.5, 24.0, _PI);        // 4. 麵包咖啡小店
-  createUniqueBuilding(4, -24.0, -8.5, _PI * 0.5); // 5. 書店文具小店
-  createUniqueBuilding(5, -39.0, -39.0, 0);        // 6. 城市醫院診所
-  createUniqueBuilding(6, -39.0, 39.0, _PI);       // 7. 消防局
-  createUniqueBuilding(7, 39.0, 39.0, _PI);        // 8. 警察局
-  createUniqueBuilding(8, -42.0, 0, _PI * 0.5);    // 9. 圖書館／美術館
-  createUniqueBuilding(9, 42.0, 12.0, -_PI * 0.5); // 10. 復古電影院
-
-  // 保留原本 5 棟不同樣式高樓大廈（擺放於外環區塊，不擋斑馬線）
-  createSkyscraper(0, -35.0, TOP_Y, -24.0, 0);
-  createSkyscraper(1, -35.0, TOP_Y, 24.0, _PI * 0.5);
-  createSkyscraper(2, 35.0, TOP_Y, 24.0, -_PI * 0.5);
-  createSkyscraper(3, 21.5, TOP_Y, 21.5, _PI);
-  createSkyscraper(4, -21.5, TOP_Y, 21.5, 0);
-
+  createAmusementPark(42.4, -42.4);
+  createParkingLot(35, TOP_Y, -9);
+  createHotAirBalloon(-10, TOP_Y + 28, -10);
+  const H = _PI / 2;
+  [[0,5,-34,0],[5,-9,-48,0],[4,-35,-10,H],[1,-35,9,H],[8,-49,0,H],[3,-10,34,_PI],[2,6,34,_PI],[9,47,9,-H],[6,-36,36,_PI],[7,36,36,_PI]]
+    .forEach(([s, x, z, r]) => deco(() => createUniqueBuilding(s, x, z, r)));
+  [[0,-50,-37,0],[1,-49,36,0],[2,49,36,0],[3,35,9,0],[4,-11,48,0]].forEach(([s, x, z, r]) => deco(() => createSkyscraper(s, x, TOP_Y, z, r)));
+  deco(() => createTaipei101(-37, TOP_Y, -37));
+  deco(() => createGasStation(-10, TOP_Y, -34, 0));
+  deco(() => createTemple(8, -47, 0));
+  deco(() => createTemple(48, -9, -H));
+  [[-44,-51,0],[-43,50,_PI],[43,50,_PI],[7,49,_PI]].forEach(([x, z, r]) => deco(() => createRowHouses(x, z, r)));
   createUtilityPolesAndWires();
   createSkyDecorations();
+  [[-7.2,-7.2],[7.2,-7.2],[-7.2,7.2],[7.2,7.2]].forEach(([x, z]) => createTrashCan(x, TOP_Y, z));
+  [[-16,-9.5,H],[16,-9.5,-H],[-16,9.5,H],[4.8,-4.8,-H/2]].forEach(([x, z, r]) => createBench(x, TOP_Y, z, r));
+  createVendorStall(scene, -16, TOP_Y, -2.5, H, 0xff595e, 0xfff3b0);
+  createVendorStall(scene, 16, TOP_Y, 2.5, -H, 0x1982c4, 0xf8f9fa);
+  for (const a of RD) for (const b of RD) {
+    createTrafficLight(a + 4, TOP_Y, b + 4, 0); createTrafficLight(a - 4, TOP_Y, b - 4, _PI);
+    createLamp(a - 4.2, TOP_Y, b + 8, 0, a === b); createLamp(a + 4.2, TOP_Y, b - 8, _PI);
+  }
+  for (let i = 0, n = 0; i < 900 && n < 80; i++) {
+    const x = _rand(-55, 55), z = _rand(-55, 55);
+    if (Math.max(Math.abs(x), Math.abs(z)) < 30 && (Math.abs(x) < 20 || Math.abs(z) < 20)) continue;
+    if ((x > 26 && z < -26) || RD.some(r => Math.abs(x - r) < 7 || Math.abs(z - r) < 7) || hitCollider(x, z, 2.2)) continue;
+    createTree(x, TOP_Y, z, _rand(0.7, 1.15), i % 6 === 0); n++;
+  }
+}
 
-  [
-    [-50, -50, 1.0, false], [50, -50, 1.0, true], [-50, 50, 1.0, true], [50, 50, 1.0, false],
-    [-19.2, -19.2, 0.9, true], [19.2, -19.2, 0.9, false], [-19.2, 19.2, 0.9, false], [19.2, 19.2, 0.92, true]
-  ].forEach(([x, z, sc, org]) => createTree(x, TOP_Y, z, sc, org));
-
-  [
-    [-7.2, -7.2], [7.2, -7.2], [-7.2, 7.2], [7.2, 7.2],
-    [-18.8, -6.2], [18.8, 6.2], [-6.2, 18.8], [6.2, -18.8]
-  ].forEach(([x, z]) => createTrashCan(x, TOP_Y, z));
-
-  [
-    [-19.2, -9.5, _PI * 0.5], [19.2, -9.5, -_PI * 0.5],
-    [-19.2, 9.5, _PI * 0.5], [4.8, -4.8, -_PI * 0.25]
-  ].forEach(([x, z, r]) => createBench(x, TOP_Y, z, r));
-
-  createVendorStall(scene, -18.8, TOP_Y, -15.5, _PI * 0.5, 0xff595e, 0xfff3b0);
-  createVendorStall(scene, 18.8, TOP_Y, 15.5, -_PI * 0.5, 0x1982c4, 0xf8f9fa);
-
-  [
-    [-6.4, -19.5, 0, true], [6.4, -19.5, _PI, false],
-    [-19.5, 6.4, _PI * 0.5, true], [6.4, 19.5, _PI, true]
-  ].forEach(([x, z, r, lit]) => createLamp(x, TOP_Y, z, r, lit));
-
-  [[-3.6, -13], [3.6, 13], [-13, -3.6], [13, 3.6]].forEach(([x, z]) => createTrafficLight(x, TOP_Y, z, _PI * 0.25));
+// 效能：同材質的靜態物件合併，大幅減少 draw call
+function mergeStatic() {
+  const dyn = new Set([ferrisWheel, carouselGrp, pirateShip, dropCar, coasterCar, hotBalloon, waterRing, ...swings.map(s => s.piv), ...balloons.map(b => b.g), ...drops.map(d => d.m), ...trafficLights.flatMap(t => [t.r, t.y, t.g])]);
+  const bins = new Map(), dead = [];
+  scene.updateMatrixWorld(true);
+  (function walk(o) {
+    if (dyn.has(o)) return;
+    if (o.isMesh && !Array.isArray(o.material)) {
+      const k = o.material.uuid + o.castShadow;
+      if (!bins.has(k)) bins.set(k, { m: o.material, c: o.castShadow, p: [], n: [] });
+      const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld), b = bins.get(k);
+      for (const v of g.attributes.position.array) b.p.push(v);
+      for (const v of g.attributes.normal.array) b.n.push(v);
+      g.dispose(); dead.push(o);
+    }
+    o.children.forEach(walk);
+  })(scene);
+  dead.forEach(m => m.parent.remove(m));
+  bins.forEach(b => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(b.p, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(b.n, 3));
+    const m = new THREE.Mesh(g, b.m); m.castShadow = b.c; m.receiveShadow = true; scene.add(m);
+  });
 }
 
 function createVehicleMesh(kind, col) {
@@ -850,20 +977,9 @@ function safeExitPos(v) {
 }
 
 function buildRoadGraph() {
-  const grid = [];
-  for (let gx = 0; gx < 5; gx++) {
-    grid[gx] = [];
-    for (let gz = 0; gz < 5; gz++) {
-      const idx = roadNodes.length;
-      roadNodes.push({ pos: new THREE.Vector3(gridCoords[gx], TOP_Y, gridCoords[gz] + (gx === 2 && gz === 2 ? 3.8 : 0)), nb: [] });
-      grid[gx][gz] = idx;
-    }
-  }
-  for (let gx = 0; gx < 5; gx++) for (let gz = 0; gz < 5; gz++) {
-    const c = grid[gx][gz];
-    if (gx < 4) { const r = grid[gx + 1][gz]; roadNodes[c].nb.push(r); roadNodes[r].nb.push(c); }
-    if (gz < 4) { const d = grid[gx][gz + 1]; roadNodes[c].nb.push(d); roadNodes[d].nb.push(c); }
-  }
+  const n = gridCoords.length;
+  gridCoords.forEach(x => gridCoords.forEach(z => roadNodes.push({ pos: new THREE.Vector3(x, TOP_Y, z), nb: [] })));
+  for (let i = 0; i < n * n; i++) for (const j of [i + n, i % n < n - 1 ? i + 1 : -1]) if (j >= 0 && j < n * n) { roadNodes[i].nb.push(j); roadNodes[j].nb.push(i); }
 }
 
 function createRig(sc, pc) {
@@ -881,35 +997,15 @@ function createRig(sc, pc) {
   };
 }
 
-function createNaiwaRig() {
+function createNaiwaRig() { // 原創：珍奶杯吉祥物
   const rig = new THREE.Group(), piv = new THREE.Group(); rig.add(piv);
-  const yMat = getMat(0xffcf26, 0.62, 0.02), cMat = getMat(0xf5e0b8, 0.75, 0), brMat = getMat(0x5c4720, 0.8, 0);
-  const eyeG = getMat(0x52b788, 0.3, 0.1), eyeB = getMat(0x111111, 0.2, 0.2);
-  const body = addMesh(piv, getGeo("nwBody", () => new THREE.SphereGeometry(0.48, 12, 10)), yMat, 0, 0.88, 0);
-  body.scale.set(0.95, 1.15, 0.92);
-  const head = addMesh(piv, getGeo("nwHead", () => new THREE.SphereGeometry(0.28, 10, 8)), yMat, 0, 1.54, 0.02);
-  head.scale.set(0.92, 1.05, 0.95);
-  addMesh(piv, getGeo("nwNeck", () => new THREE.CylinderGeometry(0.24, 0.42, 0.45, 10)), yMat, 0, 1.32, 0.01, 0, 0, 0, false, false);
-  const belly = addMesh(piv, getGeo("nwBelly", () => new THREE.SphereGeometry(0.36, 10, 8)), cMat, 0, 0.88, 0.18, 0, 0, 0, false, false);
-  belly.scale.set(0.92, 0.98, 0.76);
-  for (const sx of [-0.12, 0.12]) {
-    addMesh(piv, getGeo("nwEyeG", () => new THREE.SphereGeometry(0.085, 8, 6)), eyeG, sx, 1.59, 0.23, 0, 0, 0, false, false);
-    addMesh(piv, getGeo("nwEyeB", () => new THREE.SphereGeometry(0.048, 7, 5)), eyeB, sx, 1.59, 0.285, 0, 0, 0, false, false);
-  }
-  addMesh(piv, getGeo("nwMouth", () => new THREE.BoxGeometry(0.14, 0.03, 0.08)), brMat, 0, 1.49, 0.27, 0, 0, 0, false, false);
-  const makeArm = (sx) => {
-    const g = new THREE.Group(); g.position.set(sx * 0.42, 1.12, 0.02);
-    addMesh(g, getGeo("nwArm", () => new THREE.CylinderGeometry(0.08, 0.07, 0.44, 7)), yMat, 0, -0.2, 0, 0, 0, sx * 0.12, false, false);
-    addMesh(g, getGeo("nwPaw", () => new THREE.SphereGeometry(0.085, 7, 5)), brMat, sx * 0.03, -0.44, 0.02, 0, 0, 0, false, false);
-    piv.add(g); return g;
-  };
-  const makeLeg = (sx) => {
-    const g = new THREE.Group(); g.position.set(sx * 0.2, 0.42, 0);
-    addMesh(g, getGeo("nwLeg", () => new THREE.CylinderGeometry(0.1, 0.075, 0.36, 7)), yMat, 0, -0.18, 0, 0, 0, 0, false, false);
-    const ft = addMesh(g, getGeo("nwFoot", () => new THREE.BoxGeometry(0.18, 0.07, 0.3)), brMat, 0, -0.38, 0.08, 0, 0, 0, false, false);
-    ft.castShadow = false; piv.add(g); return g;
-  };
-  return { rig, piv, shirtCol: 0xffcf26, isMascot: true, lL: makeLeg(-1), rL: makeLeg(1), lA: makeArm(-1), rA: makeArm(1) };
+  const part = (g, c, x, y, z, p = piv) => addMesh(p, g, getMat(c), x, y, z);
+  part(new THREE.CylinderGeometry(0.44, 0.32, 0.9, 12), 0xd9a874, 0, 0.9, 0);
+  part(new THREE.CylinderGeometry(0.47, 0.47, 0.1, 12), 0xffffff, 0, 1.4, 0);
+  part(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6), 0xe85d75, 0.1, 1.7, 0);
+  for (const x of [-0.13, 0.13]) part(new THREE.SphereGeometry(0.05, 6, 5), 0x222222, x, 1.05, 0.4);
+  const limb = (x, y) => { const g = new THREE.Group(); g.position.set(x, y, 0); part(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 6), 0x6b4a32, 0, -0.2, 0, g); piv.add(g); return g; };
+  return { rig, piv, shirtCol: 0xd9a874, isMascot: true, lL: limb(-0.18, 0.45), rL: limb(0.18, 0.45), lA: limb(-0.45, 1.05), rA: limb(0.45, 1.05) };
 }
 
 function registerVehicle(spec, parked = false) {
@@ -950,7 +1046,11 @@ function spawnNPCsAndDrivers() {
   [0xffbe0b, 0x06d6a0, 0xff70a6, 0x8338ec, 0x3a86ff].forEach((c, i) => vList.push({ kind: "bike", c, spd: 5.0, name: `腳踏車#${i + 1}`, x: spawnPts[15 + i][0], z: spawnPts[15 + i][1], ry: spawnPts[15 + i][2] }));
 
   vList.forEach((s, i) => {
+    if (i === 0) { registerVehicle(s, true); return; }
+    const k = i - 1, sgn = k & 4 ? 1 : -1, line = k & 2 ? 23 : -23, along = -42 + (k >> 3) * 31 + (k % 8) * 1.3;
+    s.x = s.z = along;
     const vObj = registerVehicle(s, false);
+    setLane(vObj, k & 1 ? sgn : 0, k & 1 ? 0 : sgn, line);
     const [sc, pc] = pal[i % 4], r = createRig(sc, pc);
     r.rig.visible = false; r.rig.position.set(s.x, TOP_Y, s.z); scene.add(r.rig);
     const w = { ...r, prev: 0, tgt: 1, tPos: roadNodes[1].pos.clone(), spd: _rand(2.5, 3.3), ph: _rand(_TWO_PI), fly: false, vel: new THREE.Vector3(), rec: 0, stuckT: 0, inVehicle: vObj, cooled: new Map(), boardCooldown: 0 };
@@ -958,9 +1058,9 @@ function spawnNPCsAndDrivers() {
     vObj.seat.userData.torso.material = getMat(sc, 0.8, 0);
   });
 
-  registerVehicle({ kind: "car", c: 0x48cae4, spd: 6.2, name: "停車場青色汽車", x: 20.6, z: 4.5, ry: 0 }, true);
-  registerVehicle({ kind: "car", c: 0xf48c06, spd: 6.2, name: "停車場橘黃汽車", x: 23.4, z: 4.5, ry: 0 }, true);
-  registerVehicle({ kind: "moto", c: 0xb5179e, spd: 8.0, name: "停車場紫色機車", x: 22.0, z: 7.1, ry: -_PI * 0.5 }, true);
+  registerVehicle({ kind: "car", c: 0x48cae4, spd: 6.2, name: "停車場青色汽車", x: 33.6, z: -10, ry: 0 }, true);
+  registerVehicle({ kind: "car", c: 0xf48c06, spd: 6.2, name: "停車場橘黃汽車", x: 36.4, z: -10, ry: 0 }, true);
+  registerVehicle({ kind: "moto", c: 0xb5179e, spd: 8.0, name: "停車場紫色機車", x: 35, z: -7.4, ry: -_PI * 0.5 }, true);
 
   for (let i = 0; i < 9; i++) {
     const [sc, pc] = pal[i % 4], r = createRig(sc, pc), st = (i * 2) % roadNodes.length;
@@ -1006,20 +1106,30 @@ function updateCamera() {
   document.getElementById("pitchInfo").textContent = `上下 ${Math.round(pitchDeg)}°`;
 }
 
+function lockMouse() {
+  try { const p = renderer.domElement.requestPointerLock(); if (p) p.catch(() => {}); } catch (e) {}
+}
 function updateFPV() {
+  if (!document.pointerLockElement) { // 無法鎖定游標時：移到畫面左右邊緣持續轉頭
+    const r = mouseX / innerWidth;
+    if (r < 0.04) fpvYaw += 0.03; else if (r > 0.96) fpvYaw -= 0.03;
+  }
   if (!player) return;
   const p = player.rig.position;
   const eyeY = activeAct && activeAct.v && (activeAct.v.kind === "car" || activeAct.v.kind === "tesla") ? p.y + 0.95 : p.y + 1.55;
-  camera.position.set(p.x, eyeY, p.z);
+  const f = Math.cos(fpvPitch) * fpvDist;
+  camera.position.set(p.x - Math.sin(fpvYaw) * f, Math.max(TOP_Y + 0.4, eyeY - Math.sin(fpvPitch) * fpvDist + fpvDist * 0.25), p.z - Math.cos(fpvYaw) * f);
   camera.lookAt(p.x + Math.sin(fpvYaw) * Math.cos(fpvPitch) * 10, eyeY + Math.sin(fpvPitch) * 10, p.z + Math.cos(fpvYaw) * Math.cos(fpvPitch) * 10);
 }
 
 function bindEvents() {
   const dom = renderer.domElement;
-  dom.addEventListener("pointerdown", (e) => { dom.focus(); dragging = true; px = e.clientX; py = e.clientY; });
+  dom.addEventListener("pointerdown", (e) => { dom.focus(); if (fpv) lockMouse(); dragging = true; px = e.clientX; py = e.clientY; });
   window.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    const dx = e.clientX - px, dy = e.clientY - py;
+    mouseX = e.clientX;
+    if (!dragging && !(fpv && e.pointerType === "mouse")) return;
+    const touch = e.pointerType !== "mouse" || !fpv;
+    const dx = touch ? e.clientX - px : e.movementX, dy = touch ? e.clientY - py : e.movementY;
     px = e.clientX; py = e.clientY;
     if (fpv) { fpvYaw -= dx * 0.005; fpvPitch = _constrain(fpvPitch - dy * 0.004, -0.8, 0.8); }
     else { yawDeg = (yawDeg - dx * 0.35) % 360; pitchDeg = _constrain(pitchDeg - dy * 0.22, -45, 45); updateCamera(); }
@@ -1032,6 +1142,7 @@ function bindEvents() {
     dom.focus();
   }));
 
+  window.addEventListener("beforeunload", e => { e.preventDefault(); e.returnValue = ""; }); // 防止 Ctrl+W 誤關
   const exitActive = () => {
     if (!activeAct) return;
     if (activeAct.type === "swing") activeAct.entry.occ = false;
@@ -1039,7 +1150,7 @@ function bindEvents() {
       const v = activeAct.v;
       v.driver = null; v.state = "parked"; v.drvSpd = 0; v.curSpd = 0; v.seat.visible = false; v.mesh.rotation.x = 0; v.mesh.position.y = TOP_Y;
     }
-    player.rig.visible = !fpv; player.rig.position.copy(activeAct.exit());
+    player.rig.visible = showMe(); player.rig.position.copy(activeAct.exit());
     player.piv.rotation.set(0, 0, 0); player.piv.position.set(0, 0, 0);
     player.lL.rotation.x = 0; player.rL.rotation.x = 0;
     activeAct = null; syncHUD();
@@ -1055,6 +1166,7 @@ function bindEvents() {
     if (c === "ShiftLeft" || c === "ShiftRight") keys.shift = down;
     if (down && c === "KeyR" && !e.repeat) {
       fpv = !fpv;
+      if (fpv) lockMouse(); else if (document.exitPointerLock) document.exitPointerLock();
       if (fpv) { fpvYaw = player ? player.rig.rotation.y : 0; toast("👁️ 已切換為第一人稱視角", "rgba(19,115,51,0.94)", 1500); }
       else { updateCamera(); toast("🛸 已切換回空中攝影機", "rgba(29,99,184,0.94)", 1500); }
       syncHUD();
@@ -1063,6 +1175,8 @@ function bindEvents() {
       activeAct = nearAct;
       if (activeAct.type === "swing") activeAct.entry.occ = true;
       else if (activeAct.type === "slide") slideT = 0;
+      else if (activeAct.type === "play") toast(activeAct.msg(), "rgba(114,9,183,0.94)");
+      else if (activeAct.type === "ride") activeAct.obj = activeAct.seat();
       else if (activeAct.type === "bench") {
         player.rig.position.set(activeAct.pos().x, TOP_Y + 0.16, activeAct.pos().z);
         player.rig.rotation.y = activeAct.rotY;
@@ -1094,7 +1208,11 @@ function bindEvents() {
   });
 }
 
-function mouseWheel(e) { if (!fpv) { viewSize = _constrain(viewSize + e.delta * 0.035, 24, 165); updateCamera(); } return false; }
+function mouseWheel(e) {
+  if (fpv) fpvDist = _constrain(fpvDist + e.delta * 0.01, 0, 14);
+  else { viewSize = _constrain(viewSize + e.delta * 0.035, 24, 165); updateCamera(); }
+  return false;
+}
 function windowResized() {
   if (typeof resizeCanvas === "function") resizeCanvas(window.innerWidth, window.innerHeight);
   if (camera && renderer) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
@@ -1123,7 +1241,7 @@ function updateDayNight(sec) {
   const tStr = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   const ang = (ph - 0.25) * _PI * 2;
   dirLight.position.set(Math.cos(ang) * 90, Math.max(12, Math.sin(ang) * 90 + 16), 55 * Math.cos(ph * _PI));
-  const cN = new THREE.Color(0x0d1b2a), cD = new THREE.Color(0xcbe8b8), cDk = new THREE.Color(0xe76f51), sky = new THREE.Color();
+  const cN = new THREE.Color(0x0d1b2a), cD = new THREE.Color(0xbfdcf2), cDk = new THREE.Color(0xe76f51), sky = new THREE.Color();
   let night = 0, lbl = "☀️";
   if (ph >= 0.22 && ph < 0.30) { const t = (ph - 0.22) / 0.08; sky.lerpColors(cN, cD, t); night = 1 - t; lbl = "🌅"; }
   else if (ph >= 0.30 && ph < 0.70) { sky.copy(cD); night = 0; }
@@ -1165,6 +1283,22 @@ function updateRidesAndBalloons(dt, sec) {
     carouselGrp.children.forEach(ch => { if (ch.userData.baseY !== undefined) ch.position.y = ch.userData.baseY + Math.sin(sec * 3.5 + ch.userData.ph) * 0.25; });
   }
   if (pirateShip) pirateShip.rotation.x = Math.sin(sec * 1.8) * 0.55;
+  if (dropCar) {
+    const cyc = (sec * 0.35) % 1;
+    const h = cyc < 0.65 ? (cyc / 0.65) : (cyc < 0.78 ? 1 : Math.max(0, 1 - Math.pow((cyc - 0.78) / 0.14, 2)));
+    dropCar.position.y = 1.6 + h * 13.5;
+  }
+  if (coasterCar) {
+    const a = sec * 1.65;
+    coasterCar.position.set(Math.cos(a) * 4.5, 3.2 + Math.sin(a * 2) * 1.4, Math.sin(a) * 3.2);
+    coasterCar.rotation.y = -a;
+  }
+  if (hotBalloon) {
+    hotBalloon.position.x = Math.sin(sec * 0.12) * 26;
+    hotBalloon.position.z = Math.cos(sec * 0.12) * 22;
+    hotBalloon.position.y = TOP_Y + 28 + Math.sin(sec * 0.8) * 1.5;
+    hotBalloon.rotation.y = sec * 0.1;
+  }
   for (let i = 0; i < balloons.length; i++) balloons[i].g.rotation.z = Math.sin(sec * 2.1 + balloons[i].ph) * 0.08;
 }
 
@@ -1213,24 +1347,6 @@ function updateWalkers(dt) {
     }
     if (w.rec > 0) { if ((w.rec -= dt) <= 0) w.piv.rotation.set(0, 0, 0); return; }
 
-    if (w.boardCooldown <= 0 && !w.isMascot) {
-      for (let i = 0; i < vehicles.length; i++) {
-        const v = vehicles[i];
-        if (v.state !== "parked" || v.driver) continue;
-        const lastChk = w.cooled.get(v) || -99;
-        if (now - lastChk < 12) continue;
-        if (Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z) < 3.4) {
-          w.cooled.set(v, now);
-          if (Math.random() < 0.5) {
-            w.inVehicle = v; w.rig.visible = false;
-            v.driver = w; v.state = "npc";
-            v.seat.visible = true; v.seat.userData.torso.material = getMat(w.shirtCol, 0.8, 0);
-            return;
-          }
-        }
-      }
-    }
-
     if (stepMove(w, w.rig.position, w.tPos, w.spd, dt)) {
       const nbs = roadNodes[w.tgt].nb.filter(n => n !== w.prev);
       const nx = (nbs.length ? nbs : roadNodes[w.tgt].nb)[Math.floor(Math.random() * (nbs.length || roadNodes[w.tgt].nb.length))];
@@ -1247,30 +1363,7 @@ function updateWalkers(dt) {
 function updateVehicles(dt) {
   vehicles.forEach(v => {
     if (v.state === "parked") { v.curSpd = 0; return; }
-    if (v.state === "npc") {
-      const mg = (v.kind === "car" || v.kind === "tesla") ? 0.95 : 0.55;
-      if (v.revT > 0) {
-        v.revT -= dt;
-        const bx = v.mesh.position.x - Math.sin(v.rotY) * v.spd * 0.65 * dt;
-        const bz = v.mesh.position.z - Math.cos(v.rotY) * v.spd * 0.65 * dt;
-        if (drivable(bx, bz, mg, v, v.kind)) { v.mesh.position.x = bx; v.mesh.position.z = bz; }
-        v.rotY += 2.2 * dt; v.mesh.rotation.y = v.rotY; v.curSpd = v.spd * 0.65;
-      } else {
-        if ((v.turnT -= dt) <= 0) {
-          v.turnT = _rand(2.5, 6.5);
-          v.rotY += (Math.random() < 0.5 ? 1 : -1) * _PI * 0.5;
-        }
-        let moved = false;
-        for (const off of [0, 0.45, -0.45, 0.95, -0.95, 1.5, -1.5]) {
-          const a = v.rotY + off, nx = v.mesh.position.x + Math.sin(a) * v.spd * dt, nz = v.mesh.position.z + Math.cos(a) * v.spd * dt;
-          if (drivable(nx, nz, mg, v, v.kind)) {
-            v.mesh.position.x = nx; v.mesh.position.z = nz;
-            v.rotY = a; v.mesh.rotation.y = a; v.curSpd = v.spd; moved = true; break;
-          }
-        }
-        if (!moved) { v.revT = 0.75; v.curSpd = 0; }
-      }
-    }
+    if (v.state === "npc") { driveLane(v, dt); }
     if (v.curSpd > 1.2) {
       const hr = (v.kind === "car" || v.kind === "tesla") ? 1.55 : 1.05;
       walkers.forEach(w => { if (!w.inVehicle && !w.fly && w.rec <= 0 && Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z) < hr) { w.fly = true; w.rec = 2.4; w.vel.set(_rand(-8, 8), 12, _rand(-8, 8)); } });
@@ -1281,9 +1374,28 @@ function updateVehicles(dt) {
   });
 }
 
+function setLane(v, dx, dz, line) {
+  v.dx = dx; v.dz = dz; v.line = line;
+  if (dx) v.mesh.position.z = line + dx * 1.75; else v.mesh.position.x = line - dz * 1.75;
+  v.rotY = v.mesh.rotation.y = Math.atan2(dx, dz);
+}
+function driveLane(v, dt) {
+  const p = v.mesh.position, dir = v.dx || v.dz, ax = v.dx ? "x" : "z", s = p[ax];
+  const red = lightState === "g" && RD.some(c => (c - s) * dir > 7.6 && (c - s) * dir < 9);
+  const jam = vehicles.some(o => { if (o === v) return false; const x = o.mesh.position.x - p.x, z = o.mesh.position.z - p.z, f = x * v.dx + z * v.dz; return f > 0 && f < 3.6 && Math.abs(x * v.dz - z * v.dx) < 1.2 && o.mesh.position.y < TOP_Y + 1; });
+  v.wait = jam ? (v.wait || 0) + dt : 0;
+  if (v.wait > 5) { v.wait = 0; setLane(v, -v.dx, -v.dz, v.line); return; }
+  v.curSpd = red || jam ? 0 : v.spd;
+  const ns = s + dir * v.curSpd * dt; p[ax] = ns;
+  if (ns * dir > 54) { setLane(v, -v.dx, -v.dz, v.line); return; }
+  for (const c of RD) for (const k of [-1, 1]) {
+    const nx = v.dx ? 0 : k, nz = v.dx ? k : 0, t = v.dx ? c - nz * 1.75 : c + nx * 1.75;
+    if ((s - t) * (ns - t) < 0 && Math.random() < 0.2) { p[ax] = t; setLane(v, nx, nz, c); return; }
+  }
+}
 function updatePlayer(dt, sec) {
   if (!player) return;
-  if (invulnTimer > 0) { invulnTimer = Math.max(0, invulnTimer - dt); player.rig.visible = !fpv && Math.floor(invulnTimer * 12) % 2 === 0; }
+  if (invulnTimer > 0) { invulnTimer = Math.max(0, invulnTimer - dt); player.rig.visible = showMe() && Math.floor(invulnTimer * 12) % 2 === 0; }
   if (faintTimer > 0) {
     faintTimer -= dt; player.piv.rotation.z = _PI * 0.5;
     if (faintTimer <= 0) {
@@ -1300,19 +1412,25 @@ function updatePlayer(dt, sec) {
 
   if (activeAct && activeAct.type === "swing") {
     const wp = activeAct.pos(); player.rig.position.set(wp.x, wp.y - 0.15, wp.z);
-    player.piv.rotation.x = activeAct.entry.piv.rotation.x * 0.65; player.rig.visible = !fpv; return;
+    player.piv.rotation.x = activeAct.entry.piv.rotation.x * 0.65; player.rig.visible = showMe(); return;
   }
-  if (activeAct && activeAct.type === "bench") { player.rig.visible = !fpv; return; }
+  if (activeAct && activeAct.type === "ride") {
+    activeAct.obj.updateWorldMatrix(true, false);
+    player.rig.position.copy(activeAct.obj.localToWorld(_v1.fromArray(activeAct.off)));
+    player.rig.visible = showMe(); return;
+  }
+  if (activeAct && activeAct.type === "play") return;
+  if (activeAct && activeAct.type === "bench") { player.rig.visible = showMe(); return; }
   if (activeAct && activeAct.type === "slide") {
     slideT = Math.min(1, slideT + dt * 0.9);
     player.rig.position.set(-10.8, TOP_Y + 1.55 - slideT * 1.45, -15.4 + slideT * 2.8);
-    player.rig.rotation.y = 0; player.piv.rotation.x = -0.35; player.rig.visible = !fpv;
+    player.rig.rotation.y = 0; player.piv.rotation.x = -0.35; player.rig.visible = showMe();
     if (slideT >= 1) { player.piv.rotation.set(0, 0, 0); player.rig.position.copy(activeAct.exit()); activeAct = null; syncHUD(); }
     return;
   }
   if (activeAct) {
     const v = activeAct.v;
-    player.rig.visible = !fpv && v.kind !== "car" && v.kind !== "tesla";
+    player.rig.visible = showMe() && v.kind !== "car" && v.kind !== "tesla";
     player.rig.position.set(v.mesh.position.x, TOP_Y + 0.35, v.mesh.position.z);
     player.rig.rotation.y = v.rotY;
     const acc = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), trn = (keys.a ? 1 : 0) - (keys.d ? 1 : 0);
@@ -1336,7 +1454,7 @@ function updatePlayer(dt, sec) {
     return;
   }
 
-  player.rig.visible = !fpv; player.piv.rotation.x = 0;
+  player.rig.visible = showMe(); player.piv.rotation.x = 0;
   const fIn = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), rIn = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
   if (fIn !== 0 || rIn !== 0) {
     const fwd = _v2; camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();

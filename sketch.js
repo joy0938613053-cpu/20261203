@@ -1107,65 +1107,82 @@ function createRig(sc, pc) {
 }
 
 // ==========================================
-// 2. 奶娃吉祥物路人（圖3、圖4、圖5：黃色梨形奶娃）
+// 2. 小黃人吉祥物路人（圓圓胖胖的黃色大肚小雞：圓潤梨形身體、奶油色大肚皮、綠眼睛、褐色手腳）
 // ==========================================
 function createNaiwaRig() {
   const rig = new THREE.Group(), piv = new THREE.Group(); rig.add(piv);
-  const yellowM = new THREE.MeshStandardMaterial({ color: 0xffc815, roughness: 0.52, metalness: 0.02 });
-  const bellyM = new THREE.MeshStandardMaterial({ color: 0xf7e4c6, roughness: 0.65, metalness: 0.0 });
-  const darkTipM = new THREE.MeshStandardMaterial({ color: 0x5c4628, roughness: 0.72, metalness: 0.05 });
-  const eyeGreenM = new THREE.MeshStandardMaterial({ color: 0x38b058, roughness: 0.3 });
-  const pupilM = getMat(0x14171a, 0.3);
+  const sm = (c, r = 0.55) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0 });
+  const legM = sm(0xf6b41a), armM = sm(0xfbc01f), snoutM = sm(0xffcd2b), brown = sm(0x6e5a2a, 0.7);
+  const irisM = sm(0x55b54a, 0.3), pupilM = sm(0x0b0b0b, 0.25), lineM = sm(0x6b4f22, 0.7);
+  const BELLY_Y = 0.9, BELLY_HH = 0.28, BELLY_HW = 0.27;  // 肚皮補丁：中心高度、半高、半寬
 
-  // 上窄下圓的梨形主身體（LatheGeometry 旋轉曲面）
-  const bodyPts = [
-    [0.00, 0.34], [0.24, 0.36], [0.39, 0.45], [0.47, 0.62],
-    [0.48, 0.80], [0.42, 0.98], [0.31, 1.15], [0.22, 1.32],
-    [0.19, 1.48], [0.16, 1.60], [0.09, 1.67], [0.00, 1.69]
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const body = addMesh(piv, getGeo("nwBody", () => new THREE.LatheGeometry(bodyPts, 20)), yellowM, 0, 0, 0);
-  body.scale.set(1.0, 1.0, 1.06);
+  // 圓潤的梨形身體：頭與身體相連（沒有脖子），肚子最寬、向前鼓出（z 方向再放大一點）
+  const ctrl = [[0, 0.41], [0.20, 0.43], [0.29, 0.50], [0.335, 0.60], [0.355, 0.72], [0.355, 0.84], [0.34, 0.96], [0.31, 1.08],
+    [0.27, 1.20], [0.235, 1.31], [0.205, 1.41], [0.185, 1.49], [0.155, 1.55], [0.10, 1.595], [0, 1.62]].map(([r, y]) => new THREE.Vector2(r, y));
+  const pts = getGeo("mcPts", () => { const p = new THREE.SplineCurve(ctrl).getPoints(44); p.forEach(q => { q.x = Math.max(0, q.x); }); p[0].x = 0; p[p.length - 1].x = 0; return p; });
 
-  // 圓鼓鼓的米白色肚皮貼片
-  const belly = addMesh(piv, getGeo("nwBelly", () => new THREE.SphereGeometry(0.41, 16, 12)), bellyM, 0, 0.72, 0.14, -0.1, 0, 0, false, false);
-  belly.scale.set(0.92, 0.86, 0.82);
+  // 身體貼圖：上黃下橘的漸層＋正前方的奶油色大肚皮（依身體剖面算出每個像素的高度與角度，邊緣柔順）
+  const tex = getGeo("mcTex", () => {
+    const W = 256, H = 256, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const cx = cv.getContext("2d"), img = cx.createImageData(W, H), d = img.data, n = pts.length - 1;
+    const top = [255, 205, 45], bot = [243, 166, 16], cream = [241, 215, 170];
+    for (let py = 0; py < H; py++) {
+      const t = (1 - (py + 0.5) / H) * n, j = Math.min(n - 1, Math.floor(t)), f = t - j;
+      const y = pts[j].y + (pts[j + 1].y - pts[j].y) * f, r = pts[j].x + (pts[j + 1].x - pts[j].x) * f;
+      const g = Math.min(1, Math.max(0, (y - 0.45) / 0.85)), tt = (y - BELLY_Y) / BELLY_HH;
+      for (let px = 0; px < W; px++) {
+        const th = ((px + 0.5) / W - 0.5) * 2 * Math.PI;   // 0 = 正前方
+        let w = 0;
+        if (Math.abs(th) < 1.5 && Math.abs(tt) < 1) {
+          const hw = BELLY_HW * (1 - 0.25 * tt) * Math.sqrt(1 - tt * tt);   // 上窄下寬的蛋形
+          w = Math.min(1, Math.max(0, (1 - Math.abs(r * Math.sin(th)) / Math.max(hw, 1e-4)) / 0.07));
+        }
+        const o = (py * W + px) * 4;
+        for (let k = 0; k < 3; k++) { const base = bot[k] + (top[k] - bot[k]) * g; d[o + k] = base + (cream[k] - base) * w; }
+        d[o + 3] = 255;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+    return new THREE.CanvasTexture(cv);
+  });
+  const bodyM = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0 });
+  const body = addMesh(piv, getGeo("mcBody", () => new THREE.LatheGeometry(pts, 28).rotateY(Math.PI)), bodyM, 0, 0, 0);
+  body.scale.z = 1.14;
 
-  // 頭部大綠眼珠＋黑瞳孔＋高光＋微笑嘴線
+  // 大大的圓眼睛（綠色虹膜＋黑瞳孔，朝前方看），長在頭部前側
   for (const sx of [-1, 1]) {
-    const eyeW = addMesh(piv, getGeo("nwEyeW", () => new THREE.SphereGeometry(0.068, 12, 10)), eyeGreenM, sx * 0.095, 1.52, 0.155, 0, 0, 0, false, false);
-    eyeW.scale.set(0.85, 1.15, 0.65);
-    addMesh(piv, getGeo("nwPup", () => new THREE.SphereGeometry(0.036, 10, 8)), pupilM, sx * 0.098, 1.52, 0.188, 0, 0, 0, false, false);
-    addMesh(piv, getGeo("nwHi", () => new THREE.SphereGeometry(0.014, 6, 6)), getMat(0xffffff, 0.2), sx * 0.088, 1.535, 0.215, 0, 0, 0, false, false);
+    const eg = new THREE.Group(); eg.position.set(sx * 0.1, 1.53, 0.158); eg.rotation.y = sx * 0.6; piv.add(eg);
+    addMesh(eg, getGeo("mcIris", () => new THREE.SphereGeometry(0.058, 14, 10)), irisM, 0, 0, 0, 0, 0, 0, false, false).scale.set(1, 1.05, 0.45);
+    addMesh(eg, getGeo("mcPupil", () => new THREE.SphereGeometry(0.03, 10, 8)), pupilM, -sx * 0.01, 0, 0.016, 0, 0, 0, false, false).scale.set(1, 1.05, 0.6);
   }
-  addMesh(piv, getGeo("nwMouth", () => new THREE.BoxGeometry(0.11, 0.016, 0.02)), darkTipM, 0, 1.42, 0.195, 0, 0, 0, false, false);
 
-  // 圓潤手臂＋咖啡色小手掌
-  const makeArm = (sx) => {
-    const ag = new THREE.Group(); ag.position.set(sx * 0.36, 1.08, 0.02);
-    const armMesh = addMesh(ag, getGeo("nwArm", () => new THREE.CylinderGeometry(0.085, 0.075, 0.44, 12)), yellowM, sx * 0.04, -0.20, 0.02, 0, 0, sx * 0.14);
-    armMesh.scale.set(1, 1, 1.1);
-    const hand = addMesh(ag, getGeo("nwHand", () => new THREE.SphereGeometry(0.082, 10, 8)), darkTipM, sx * 0.07, -0.43, 0.03, 0, 0, 0, false, false);
-    hand.scale.set(0.95, 1.25, 1.15);
-    piv.add(ag);
+  // 一點點凸起的小嘴巴＋細細的嘴線
+  addMesh(piv, getGeo("mcSnout", () => new THREE.SphereGeometry(0.06, 12, 9)), snoutM, 0, 1.47, 0.185, 0, 0, 0, false, false).scale.set(0.95, 0.7, 1);
+  addMesh(piv, getGeo("mcMouth", () => new THREE.BoxGeometry(0.05, 0.007, 0.02)), lineM, 0, 1.455, 0.238, 0, 0, 0, false, false);
+
+  // 粗粗圓圓的手臂，貼著肚子兩側垂下，末端是褐色的手（掌＋三根小手指），以肩膀為轉軸擺動
+  const makeArm = sx => {
+    const ag = new THREE.Group(); ag.position.set(sx * 0.275, 1.12, 0); piv.add(ag);
+    const ar = new THREE.Group(); ar.rotation.z = sx * 0.22; ag.add(ar);
+    addMesh(ar, getGeo("mcShoulder", () => new THREE.SphereGeometry(0.08, 12, 9)), armM, 0, 0, 0, 0, 0, 0, false, false);
+    addMesh(ar, getGeo("mcArm", () => new THREE.CylinderGeometry(0.078, 0.066, 0.38, 14)), armM, 0, -0.19, 0, 0, 0, 0, true, false);
+    const hand = new THREE.Group(); hand.position.set(0, -0.44, 0.02); ar.add(hand);
+    addMesh(hand, getGeo("mcPalm", () => new THREE.SphereGeometry(0.07, 12, 9)), brown, 0, 0, 0, 0, 0, 0, false, false).scale.set(0.95, 1.15, 0.7);
+    [-0.04, 0, 0.04].forEach(fx => addMesh(hand, getGeo("mcFing", () => new THREE.SphereGeometry(0.026, 8, 6)), brown, fx, -0.085, 0.01, 0, 0, 0, false, false).scale.set(0.85, 2.0, 0.9));
     return ag;
   };
 
-  // 短粗大腿＋咖啡色三趾蹼狀腳掌
-  const makeLeg = (sx) => {
-    const lg = new THREE.Group(); lg.position.set(sx * 0.20, 0.42, 0);
-    addMesh(lg, getGeo("nwLeg", () => new THREE.CylinderGeometry(0.115, 0.072, 0.34, 12)), yellowM, 0, -0.17, 0);
-    const foot = addMesh(lg, getGeo("nwFoot", () => new THREE.SphereGeometry(0.11, 10, 8)), darkTipM, 0, -0.37, 0.07, 0, 0, 0, false, false);
-    foot.scale.set(1.15, 0.42, 1.65);
-    for (const tx of [-0.055, 0, 0.055]) {
-      const toe = addMesh(lg, getGeo("nwToe", () => new THREE.SphereGeometry(0.035, 8, 6)), darkTipM, tx, -0.38, 0.22, 0, 0, 0, false, false);
-      toe.scale.set(0.9, 0.65, 1.5);
-    }
-    piv.add(lg);
+  // 粗壯上寬下窄的腿＋褐色寬扁的腳（前面有三個腳趾），以髖部為轉軸擺動
+  const makeLeg = sx => {
+    const lg = new THREE.Group(); lg.position.set(sx * 0.14, 0.5, 0); piv.add(lg);
+    addMesh(lg, getGeo("mcLeg", () => new THREE.CylinderGeometry(0.115, 0.07, 0.46, 16)), legM, 0, -0.23, 0, 0, 0, 0, true, false);
+    addMesh(lg, getGeo("mcFoot", () => new THREE.SphereGeometry(0.1, 12, 8)), brown, 0, -0.455, 0.07, 0, 0, 0, false, false).scale.set(1.05, 0.38, 1.9);
+    [-0.06, 0, 0.06].forEach(tx => addMesh(lg, getGeo("mcToe", () => new THREE.SphereGeometry(0.035, 8, 6)), brown, tx, -0.455, 0.22, 0, 0, 0, false, false).scale.set(0.9, 0.6, 1.7));
     return lg;
   };
 
   return {
-    rig, piv, shirtCol: 0xffc815, isMascot: true,
+    rig, piv, shirtCol: 0xfbc01f, isMascot: true,
     lL: makeLeg(-1), rL: makeLeg(1), lA: makeArm(-1), rA: makeArm(1)
   };
 }

@@ -157,6 +157,9 @@
     .disc { display: flex; align-items: center; gap: 18px; width: min(900px, 94vw); box-sizing: border-box; margin: 16px auto 0; padding: 14px 28px; border-radius: 30px; border: 2px solid rgba(235,225,255,.7); background: rgba(25,18,60,.62); backdrop-filter: blur(8px); font-size: clamp(12px, 1.5vw, 18px); line-height: 1.7; text-align: center; }
     .disc small { display: block; margin-top: 4px; opacity: .75; font-size: .85em; } .inf { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 3px solid #fff; display: grid; place-items: center; font: 900 26px serif; }
     @media (max-width: 860px) { .steps { grid-template-columns: 1fr 1fr; gap: 40px 18px; } .step:not(:last-child)::after, .rd { display: none; } .frame { padding: 34px 12px 30px; border-radius: 30px; } .rt h2 { padding-top: 14px; } }
+
+    :root { --font: "Huninn", "Zen Maru Gothic", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+    html, body, button, input, select, #hud, #prompt, #toast, .ctrl-box, .pill, .dbtn, .key, #intro { font-family: var(--font); }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>

@@ -1230,8 +1230,8 @@ function spawnNPCsAndDrivers() {
     walkers.push({ ...r, prev: st, tgt: nx, tPos: roadNodes[nx].pos.clone(), spd: _rand(2.6, 3.4), ph: _rand(_TWO_PI), fly: false, vel: new THREE.Vector3(), rec: 0, stuckT: 0, inVehicle: null, cooled: new Map(), boardCooldown: 0 });
   }
 
-  // 2 隻黃色奶娃吉祥物路人在城鎮散步
-  [12, 27].forEach((nwSt, idx) => {
+  // 1 隻吉祥物路人在城鎮散步
+  [12].forEach((nwSt, idx) => {
     const nw = createNaiwaRig(), nwNx = roadNodes[nwSt].nb[0];
     nw.rig.position.copy(roadNodes[nwSt].pos); scene.add(nw.rig);
     walkers.push({ ...nw, prev: nwSt, tgt: nwNx, tPos: roadNodes[nwNx].pos.clone(), spd: 2.7 + idx * 0.2, ph: idx * 1.5, fly: false, vel: new THREE.Vector3(), rec: 0, stuckT: 0, inVehicle: null, cooled: new Map(), boardCooldown: 0 });
@@ -1266,7 +1266,8 @@ function spawnElf() {
     for (let i = 0; i < 10; i++) { const a = i * _PI / 5 - _PI / 2, r = i % 2 ? 0.42 : 1; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
     const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -0.5); return g;
   });
-  const P = (p, g, m, x, y, z, rx = 0, ry = 0, rz = 0) => addMesh(p, g, m, x, y, z, rx, ry, rz, false, false);
+  let inHead = false; const HEAD = [];
+  const P = (p, g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = addMesh(p, g, m, x, y, z, rx, ry, rz, false, false); if (inHead && p === piv) HEAD.push(o); return o; };
   const S = (p, c, r, x, y, z, rz = 0) => { const o = P(p, starG, M(c, 0.5), x, y, z, 0, 0, rz); o.scale.set(r, r, r * 0.25); return o; };
   const Bx = (w, h, d) => getGeo(`hb${w}_${h}_${d}`, () => new THREE.BoxGeometry(w, h, d)), Sp = r => getGeo("hs" + r, () => new THREE.SphereGeometry(r, 10, 8));
   const Tr = (r, t, n) => getGeo(`ht${r}_${t}_${n}`, () => new THREE.TorusGeometry(r, t, 4, n));
@@ -1279,11 +1280,12 @@ function spawnElf() {
   P(piv, Bx(0.04, 0.78, 0.02), blk, 0.05, 0.93, 0.15, 0, 0, 0.74);
   P(piv, Bx(0.12, 0.24, 0.3), blk, 0.31, 0.55, 0); S(piv, 0xff7eb6, 0.06, 0.31, 0.56, 0.16);
   P(piv, Sp(0.06), M(0x8fd16a), 0.31, 0.37, 0.12); for (const e of [-0.03, 0.03]) P(piv, Sp(0.02), M(0xffffff), 0.31 + e, 0.42, 0.16); // 青蛙吊飾
+  inHead = true;
   // 頭部：精靈長耳、星星大眼、萊姆綠長髮＋粉色挑染
   const hd = P(piv, getGeo("hHd", () => new THREE.SphereGeometry(0.28, 14, 10)), skin, 0, 1.5, 0); hd.scale.set(0.96, 1.05, 0.98);
   P(piv, getGeo("hCap", () => new THREE.SphereGeometry(0.31, 14, 10, 0, _TWO_PI, 0, _PI * 0.46)), lime, 0, 1.51, -0.01);
   P(piv, Bx(0.54, 0.11, 0.1), lime, 0, 1.6, 0.26);
-  P(piv, Bx(0.62, 0.95, 0.16), lime, 0, 1.08, -0.22); P(piv, Bx(0.62, 0.2, 0.16), pink, 0, 0.65, -0.22);
+  inHead = false; P(piv, Bx(0.5, 0.95, 0.16), lime, 0, 1.08, -0.2); P(piv, Bx(0.5, 0.2, 0.16), pink, 0, 0.65, -0.2); inHead = true;
   for (const sx of [-1, 1]) {
     P(piv, Bx(0.08, 0.5, 0.12), lime, sx * 0.27, 1.34, 0.02); P(piv, Bx(0.03, 0.36, 0.13), pink, sx * 0.32, 1.3, 0.02);
     P(piv, getGeo("hEar", () => new THREE.ConeGeometry(0.06, 0.34, 4)), skin, sx * 0.4, 1.58, 0, 0, 0, -sx * (_PI / 2 - 0.35));
@@ -1295,6 +1297,7 @@ function spawnElf() {
   }
   P(piv, Bx(0.06, 0.015, 0.01), M(0xd85a6a), 0, 1.385, 0.27);
   S(piv, 0xffe14d, 0.06, -0.2, 1.6, 0.27); S(piv, 0xff7eb6, 0.05, 0.22, 1.62, 0.26, 0.3);
+  inHead = false;
   // 四肢：手環、黑色工裝褲（粉星＋螢光綠束帶）、厚底星星球鞋
   const shoe = () => {
     const g = new THREE.Group(); g.position.set(0, -0.31, 0.06);
@@ -1315,6 +1318,7 @@ function spawnElf() {
   const lA = P(piv, aG, skin, -0.33, 0.92, 0), rA = P(piv, aG, skin, 0.33, 0.92, 0);
   P(lA, Tr(0.075, 0.014, 8), M(0xc8f03a), 0, -0.2, 0, _PI / 2); P(rA, Tr(0.075, 0.014, 8), gold, 0, -0.2, 0, _PI / 2); P(rA, Tr(0.072, 0.014, 8), pink, 0, -0.14, 0, _PI / 2);
   for (const sx of [-0.33, 0.33]) P(piv, getGeo("hSlv", () => new THREE.CylinderGeometry(0.085, 0.085, 0.22, 8)), mint, sx, 1.1, 0);
+  HEAD.forEach(m => { m.position.set(m.position.x * 0.8, 1.47 + (m.position.y - 1.5) * 0.8, m.position.z * 0.8); m.scale.multiplyScalar(0.8); }); // 頭部縮小，比例同路人
   rig.position.copy(spawnPos); scene.add(rig);
   player = { rig, piv, lL, rL, lA, rA, sL, sR, spd: 9.2, ph: 0 };
 }
@@ -1341,7 +1345,7 @@ function updateFPV() {
   }
   if (!player) return;
   const p = player.rig.position;
-  const eyeY = activeAct && activeAct.v && (activeAct.v.kind === "car" || activeAct.v.kind === "tesla") ? p.y + 0.95 : p.y + 1.55;
+  const eyeY = activeAct && activeAct.v && (activeAct.v.kind === "car" || activeAct.v.kind === "tesla") ? p.y + 0.95 : p.y + 1.55 * player.rig.scale.y;
   const f = Math.cos(fpvPitch) * fpvDist;
   camera.position.set(p.x - Math.sin(fpvYaw) * f, Math.max(TOP_Y + 0.4, eyeY - Math.sin(fpvPitch) * fpvDist + fpvDist * 0.25), p.z - Math.cos(fpvYaw) * f);
   camera.lookAt(p.x + Math.sin(fpvYaw) * Math.cos(fpvPitch) * 10, eyeY + Math.sin(fpvPitch) * 10, p.z + Math.cos(fpvYaw) * Math.cos(fpvPitch) * 10);
@@ -1427,7 +1431,7 @@ function bindEvents() {
           toast(`🚗 已駕駛${v.name}，原駕駛已下車！`, "rgba(230,57,70,0.92)");
         }
         v.driver = "player"; v.state = "player"; v.drvSpd = 0; v.curSpd = 0;
-        v.seat.visible = (v.kind === "car" || v.kind === "tesla");
+        v.seat.visible = false; if (v.kind === "car" || v.kind === "tesla") setSeated(true, 0.1);
         v.seat.userData.torso.material = getMat(0xb6f0d0, 0.8, 0);
       }
       syncHUD();
@@ -1645,6 +1649,7 @@ function driveLane(v, dt) {
 }
 
 function updatePlayer(dt, sec) {
+  player.rig.scale.setScalar(1);
   if (!player) return;
   if (invulnTimer > 0) { invulnTimer = Math.max(0, invulnTimer - dt); player.rig.visible = showMe() && Math.floor(invulnTimer * 12) % 2 === 0; }
   if (faintTimer > 0) {
@@ -1677,8 +1682,10 @@ function updatePlayer(dt, sec) {
   }
   if (activeAct) {
     const v = activeAct.v;
-    player.rig.visible = showMe() && v.kind !== "car" && v.kind !== "tesla";
-    player.rig.position.set(v.mesh.position.x, TOP_Y + 0.35, v.mesh.position.z);
+    const inCar = v.kind === "car" || v.kind === "tesla";
+    player.rig.visible = showMe();
+    player.rig.position.set(v.mesh.position.x, inCar ? v.mesh.position.y + (v.kind === "tesla" ? 0.2 : 0.32) : TOP_Y + 0.35, v.mesh.position.z);
+    if (inCar) player.rig.scale.setScalar(0.56);
     player.rig.rotation.set(0, v.rotY, 0);
     const acc = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), trn = (keys.a ? 1 : 0) - (keys.d ? 1 : 0);
     const topSpd = v.kind === "bike" ? 8.0 : 14.5;
@@ -1778,12 +1785,17 @@ function buildOuterRing() {
   }
 }
 
+const FONT = '"Huninn", "Zen Maru Gothic", "PingFang TC", "Microsoft JhengHei", sans-serif';
 function label(g, text, h, w = 7) {
   const cv = document.createElement("canvas"); cv.width = 256; cv.height = 64;
-  const c = cv.getContext("2d"); c.fillStyle = "#1f3a3d"; c.fillRect(0, 0, 256, 64);
-  c.fillStyle = "#fff"; c.font = "bold 36px sans-serif"; c.textAlign = "center"; c.fillText(text, 128, 45);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv) }));
-  s.position.set(0, h, 0); s.scale.set(w, w / 4, 1); g.add(s);
+  const tex = new THREE.CanvasTexture(cv);
+  const paint = () => {
+    const c = cv.getContext("2d"); c.fillStyle = "#1f3a3d"; c.fillRect(0, 0, 256, 64);
+    c.fillStyle = "#fff"; c.font = `bold 34px ${FONT}`; c.textAlign = "center"; c.fillText(text, 128, 45); tex.needsUpdate = true;
+  };
+  paint(); if (document.fonts) document.fonts.ready.then(paint);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+  sp.position.set(0, h, 0); sp.scale.set(w, w / 4, 1); g.add(sp);
 }
 function createMetro(x, z, rot) {
   const g = new THREE.Group(); g.position.set(x, TOP_Y, z); g.rotation.y = rot;
@@ -1797,7 +1809,6 @@ function createMetro(x, z, rot) {
   B(4, 2.9, 0.25, 0x22262b, 0, 1.5, -2.8);
   addMesh(g, new THREE.BoxGeometry(4.6, 0.18, 6), getGlowMat(0x90e0ef, 0x48cae4, 0.25, 0.55), 0, 3.25, -0.1);
   B(4.6, 0.55, 0.2, 0x0077c8, 0, 3.0, 2.95);
-  label(g, "Ⓜ 捷運站", 4.2, 4.4);
   scene.add(g); addCollider(x, z, 3, 2.3);
 }
 function cornerFloors() {

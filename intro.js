@@ -5,18 +5,21 @@
   const fmt = s => s >= 3600 ? `${s / 3600 | 0} 小時 ${(s % 3600) / 60 | 0} 分` : s >= 60 ? `${s / 60 | 0} 分 ${s % 60 | 0} 秒` : `${s | 0} 秒`;
   // 成就：[id, 圖示, 名稱, 說明, 條件(玩家, 本局結果)]
   const ACH = [
-    ["first", "🌱", "初次上路", "完成第 1 局", p => p.plays >= 1],
-    ["perfect", "💯", "滿分達人", "單局全對", (p, r) => r.correct === r.total],
-    ["fast", "⚡", "神速反應", "90 秒內通關", (p, r) => r.completed && r.timeSec <= 90],
-    ["streak", "🔥", "連續答對", "連續答對 5 題", (p, r) => r.streak >= 5],
-    ["veteran", "🛡️", "安全守門員", "累計完成 5 局", p => p.plays >= 5],
-    ["focus", "⏱️", "全神貫注", "累計遊玩 1 小時", p => p.playSec >= 3600]
+    ["first", "🌱", "初次體驗", "完成第 1 個事件", p => Object.keys(p.ev || {}).length >= 1],
+    ["k1", "🍁", "約架終結者", "「楓之谷約架」拿到滿分", p => (p.ev || {}).maple === 10],
+    ["k2", "🚇", "車廂守護者", "「長得像我妹妹」拿到滿分", p => (p.ev || {}).mrt === 10],
+    ["k3", "🎤", "街頭防身術", "「街頭搭訕」拿到最高分", p => (p.ev || {}).chat >= 9],
+    ["all", "🏅", "全部事件完成", "完成全部 3 個事件", p => Object.keys(p.ev || {}).length >= 3],
+    ["perfect", "💯", "危機意識滿分", "累積分數 29 分以上", p => sumEv(p) >= 29],
+    ["fast", "⚡", "神速反應", "5 分鐘內完成全部事件", (p, r) => r.done && r.t <= 300]
   ];
-  const TABS = { score: ["🏆 分數", p => p.bestScore, v => v + " 分", 1], time: ["⚡ 最快通關", p => p.bestTime, v => v + " 秒", -1], ach: ["🎖️ 成就", p => p.ach.length, v => v + " 個", 1], play: ["⏱️ 時數", p => p.playSec, fmt, 1] };
+  const TABS = { score: ["🏆 累積分數", p => sumEv(p), v => v + " 分", 1], time: ["⚡ 最快通關", p => p.bestTime, v => v + " 秒", -1], ach: ["🎖️ 成就", p => p.ach.length, v => v + " 個", 1], play: ["⏱️ 時數", p => p.playSec, fmt, 1] };
   let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   db = db || {}; db.players = db.players || {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   let me = null, page = 0, tab = "score", playing = false, pending = null;
+  let run = {}, runT0 = performance.now();
+  const sumEv = p => Object.values(p.ev || {}).reduce((a, b) => a + b, 0);
   const msg = t => { $("#msg").textContent = t; };
   const toast = t => { const d = document.createElement("div"); d.className = "ct"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2800); };
 
@@ -33,16 +36,16 @@
   function renderClip() {
     const ps = Object.values(db.players), p = me || db.players[db.last], sum = k => ps.reduce((a, x) => a + x[k], 0);
     $("#clipT").textContent = p ? (me ? "玩家資訊" : "上次的玩家") : "本機總覽";
-    $("#clipB").innerHTML = p ? row("👤", "玩家", p.name) + row("⏱️", "遊玩時數", fmt(p.playSec)) + row("🏆", "最高分", p.bestScore || "—") + row("🎖️", "成就", p.ach.length + " / " + ACH.length)
+    $("#clipB").innerHTML = p ? row("👤", "玩家", p.name) + row("⏱️", "遊玩時數", fmt(p.playSec)) + row("🏆", "累積分數", sumEv(p) + " / 30") + row("🎖️", "成就", p.ach.length + " / " + ACH.length)
       : row("👥", "玩家數", ps.length) + row("⏱️", "總時數", fmt(sum("playSec"))) + row("🎮", "總場次", sum("plays"));
   }
   function renderLoad() {
     const ps = Object.values(db.players).sort((a, b) => b.plays - a.plays || b.playSec - a.playSec);
-    $("#saves").innerHTML = ps.length ? ps.map(p => `<button class="save" data-k="${esc(p.name.toLowerCase())}"><b>${esc(p.name)}</b><small>遊玩 ${p.plays} 次・${fmt(p.playSec)}・最高 ${p.bestScore || "—"} 分</small></button>`).join("") : "<p class='hint'>還沒有存檔，請先按「開始遊戲」建立你的名字。</p>";
+    $("#saves").innerHTML = ps.length ? ps.map(p => `<button class="save" data-k="${esc(p.name.toLowerCase())}"><b>${esc(p.name)}</b><small>遊玩 ${p.plays} 次・${fmt(p.playSec)}・累積 ${sumEv(p)} 分</small></button>`).join("") : "<p class='hint'>還沒有存檔，請先按「開始遊戲」建立你的名字。</p>";
   }
   function render() {
     const ps = Object.values(db.players), p = me, sum = k => ps.reduce((a, x) => a + x[k], 0);
-    const cells = p ? [["⏱️ 遊玩時數", fmt(p.playSec)], ["🎮 遊玩次數", p.plays], ["🏆 最高分", p.bestScore || "—"], ["⚡ 最快通關", p.bestTime == null ? "—" : p.bestTime + " 秒"], ["🎖️ 成就", p.ach.length + " / " + ACH.length]]
+    const cells = p ? [["⏱️ 遊玩時數", fmt(p.playSec)], ["🎮 遊玩次數", p.plays], ["🏆 累積分數", sumEv(p) + " / 30"], ["⚡ 最快通關", p.bestTime == null ? "—" : p.bestTime + " 秒"], ["🎖️ 成就", p.ach.length + " / " + ACH.length]]
       : [["⏱️ 本機總時數", fmt(sum("playSec"))], ["👥 玩家數", ps.length], ["🎮 總場次", sum("plays")]];
     $("#stTitle").textContent = p ? `「${p.name}」的紀錄` : "本機總覽";
     $("#stats").innerHTML = cells.map(([k, v]) => `<div class="cell"><b>${esc(v)}</b><span>${k}</span></div>`).join("");
@@ -64,7 +67,7 @@
     $("#dlg").classList.add("on");
   }
   function begin(p) {
-    me = p; db.last = p.name.toLowerCase(); save(); msg("");
+    me = p; db.last = p.name.toLowerCase(); save(); msg(""); run = {}; runT0 = performance.now();
     $("#intro").classList.remove("on"); playing = true;
     if (window.menuExit) menuExit();
     const c = document.getElementById("three-canvas"); if (c) c.focus();
@@ -74,13 +77,14 @@
     if (document.exitPointerLock) document.exitPointerLock();
     show(0);
   }
-  // 給之後的題目系統呼叫：Crisis.submit({ score, correct, total, timeSec, streak, completed })
-  function submit(r) {
-    const p = me; if (!p) return [];
-    p.plays++; p.bestScore = Math.max(p.bestScore, r.score | 0);
-    if (r.completed && (p.bestTime == null || r.timeSec < p.bestTime)) p.bestTime = Math.round(r.timeSec);
-    const got = ACH.filter(a => !p.ach.includes(a[0]) && a[4](p, r));
-    got.forEach(a => { p.ach.push(a[0]); toast(`🎉 解鎖成就「${a[2]}」`); }); save(); return got.map(a => a[0]);
+  // 事件結算（由 events.js 呼叫）：每題取最高分，累積分數 = 三題最高分加總；三題都答過算完成一局
+  function finishEvent(id, sc) {
+    const p = me; if (!p) return;
+    p.ev = p.ev || {}; p.ev[id] = Math.max(p.ev[id] || 0, sc); p.bestScore = sumEv(p); run[id] = sc;
+    let done = false, t = 0;
+    if (Object.keys(run).length >= 3) { done = true; t = Math.round((performance.now() - runT0) / 1000); p.plays++; if (p.bestTime == null || t < p.bestTime) p.bestTime = t; run = {}; runT0 = performance.now(); }
+    ACH.filter(a => !p.ach.includes(a[0]) && a[4](p, { done, t })).forEach(a => { p.ach.push(a[0]); toast(`🎉 解鎖成就「${a[2]}」`); });
+    save();
   }
   const rnd = (a, b) => a + Math.random() * (b - a) | 0;
 
@@ -97,9 +101,9 @@
   $("#tabs").onclick = e => { if (e.target.dataset.t) { tab = e.target.dataset.t; render(); } };
   $("#no").onclick = () => { $("#dlg").classList.remove("on"); $("#name").value = ""; $("#name").focus(); msg("這個名字已被使用，請換一個名字"); };
   $("#yes").onclick = () => { $("#dlg").classList.remove("on"); begin(pending); };
-  $("#sim").onclick = () => { const c = rnd(5, 11); me.playSec += rnd(60, 240); submit({ score: c * 10, correct: c, total: 10, timeSec: rnd(60, 240), streak: rnd(0, 9), completed: true }); render(); };
+  $("#sim").onclick = () => { me.playSec += rnd(60, 240); ["maple", "mrt", "chat"].forEach(k => finishEvent(k, rnd(2, 11))); render(); };
   $("#seed").onclick = () => {
-    ["小安", "阿宏", "Mia", "Leo", "小萱"].forEach(n => { db.players[n.toLowerCase()] = db.players[n.toLowerCase()] || { name: n, plays: rnd(1, 9), playSec: rnd(300, 7200), bestScore: rnd(40, 101), bestTime: rnd(70, 300), ach: ACH.slice(0, rnd(1, 6)).map(a => a[0]) }; });
+    ["小安", "阿宏", "Mia", "Leo", "小萱"].forEach(n => { db.players[n.toLowerCase()] = db.players[n.toLowerCase()] || { name: n, plays: rnd(1, 9), playSec: rnd(300, 7200), ev: { maple: rnd(0, 11), mrt: rnd(0, 11), chat: rnd(0, 10) }, bestScore: 0, bestTime: rnd(70, 300), ach: ACH.slice(0, rnd(1, 6)).map(a => a[0]) }; });
     save(); render();
   };
   $("#clr").onclick = e => {
@@ -126,7 +130,7 @@
     $("#intro").style.setProperty("--n", n.toFixed(2));
   }, 400);
   const last = db.players[db.last]; if (last) $("#name").value = last.name;
-  window.Crisis = { submit, get player() { return me; } };
+  window.Crisis = { finishEvent, get player() { return me; } };
   show(0);
 })();
 

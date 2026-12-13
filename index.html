@@ -160,6 +160,24 @@
 
     :root { --font: "Huninn", "Zen Maru Gothic", "PingFang TC", "Microsoft JhengHei", sans-serif; }
     html, body, button, input, select, #hud, #prompt, #toast, .ctrl-box, .pill, .dbtn, .key, #intro { font-family: var(--font); }
+
+    #ev { position: fixed; inset: 0; z-index: 150; display: none; color: #2a2438; font-family: var(--font); } #ev.on { display: block; }
+    #evBg { position: absolute; inset: 0; background: center / cover no-repeat; backdrop-filter: blur(6px) brightness(.7); -webkit-backdrop-filter: blur(6px) brightness(.7); }
+    #ev::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, transparent 50%, rgba(10,8,30,.55)), linear-gradient(0deg, rgba(10,8,30,.55), transparent 45%); pointer-events: none; }
+    .evp { position: absolute; top: 18px; padding: 8px 20px; border-radius: 999px; background: rgba(30,26,40,.8); color: #fff; font-weight: 700; border: 2px solid rgba(255,255,255,.5); } #evLoc { left: 20px; } #evTag { right: 20px; }
+    #evCh { position: absolute; left: 50%; transform: translateX(-50%); bottom: 220px; width: min(800px, 92vw); display: grid; gap: 10px; }
+    #evCh button { display: flex; align-items: center; gap: 14px; text-align: left; padding: 13px 20px; border-radius: 20px; border: 2px solid #fff; color: #fff; font: 700 clamp(14px, 1.9vw, 20px)/1.5 var(--font); cursor: pointer;
+      background: linear-gradient(180deg, rgba(150,120,235,.92), rgba(88,62,176,.92)); box-shadow: 0 0 18px rgba(160,130,255,.6), inset 0 2px 6px rgba(255,255,255,.4); transition: transform .12s; } #evCh button:hover { transform: translateX(6px) scale(1.01); }
+    #evCh b { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #5b3fb0; }
+    #evBox { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22px; width: min(1100px, 94vw); box-sizing: border-box; min-height: 150px; padding: 30px 36px 24px; border-radius: 22px; background: rgba(246,242,248,.95); border: 3px solid #fff; box-shadow: 0 10px 30px rgba(0,0,0,.4); cursor: pointer; }
+    #evName { position: absolute; top: -22px; left: 14px; padding: 6px 26px; border-radius: 999px; background: #2b2733; color: #fff; font-weight: 700; border: 2px solid #fff; }
+    #evTx { margin: 0; font-size: clamp(15px, 2.1vw, 24px); line-height: 1.8; } #evTx.nar { font-style: italic; color: #4a3f66; } .evn { position: absolute; right: 22px; bottom: 10px; font-style: normal; animation: tw 1s infinite; }
+    #evRes { position: absolute; inset: 0; display: none; overflow: auto; padding: 5vh 14px; z-index: 2; }
+    .rc { width: min(640px, 94vw); margin: 0 auto; box-sizing: border-box; padding: 22px; border-radius: 26px; background: rgba(24,22,40,.94); border: 2px solid rgba(225,215,255,.4); color: #eee; box-shadow: 0 0 40px rgba(130,100,220,.4); }
+    .rc .rh { display: flex; justify-content: space-between; color: #b9b2d6; font-size: 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,.15); } .rc .rl { margin: 16px 0 4px; color: #b9b2d6; font-size: 14px; }
+    .rc h2 { margin: 0 0 6px; font-size: 28px; } .rc h3 { margin: 18px 0 6px; font-size: 17px; color: #ffd98a; } .rc p { line-height: 1.7; margin: 4px 0; } .rc small { display: block; margin-top: 8px; color: #9a94b8; line-height: 1.5; }
+    .rs { display: flex; align-items: baseline; gap: 4px; } .rs b { font-size: 44px; } .rs span { color: #b9b2d6; } .rs em { margin-left: auto; font: 900 28px var(--font); font-style: normal; } .rb { height: 12px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; } .rb i { display: block; height: 100%; border-radius: 99px; }
+    .rp { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; } .rp li { display: flex; justify-content: space-between; gap: 10px; color: #d9d4ee; } .rp b { color: #6fe3a0; }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -254,6 +272,11 @@
     <button class="dbtn" data-k="a">A</button><button class="dbtn" data-k="s">S</button><button class="dbtn" data-k="d">D</button>
   </div>
 
+      <div id="ev"><div id="evBg"></div>
+      <div id="evUI"><span class="evp" id="evLoc"></span><span class="evp" id="evTag"></span><div id="evCh"></div>
+        <div id="evBox"><div id="evName"></div><p id="evTx"></p><i class="evn" id="evNext">▼</i></div></div>
+      <div id="evRes"></div></div>
+  <script src="events.js"></script>
   <script src="intro.js"></script>
   <script src="sketch.js"></script>
 </body>

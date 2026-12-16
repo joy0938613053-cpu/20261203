@@ -7,7 +7,9 @@ const Quiz = (() => {
     maple: { no: 1, loc: "楓之谷・中央廣場", src: SRC, start: "a0",
       know: "網路上的約架、約戰看似只是嘴砲，一旦線下見面，衝突就可能升級成人身傷害。遇到糾紛，應優先透過平台客服、檢舉或報警處理；若得知有人要赴約鬥毆，也可以向警方通報（110）。到場鬥毆可能涉及傷害、聚眾鬥毆等刑責。",
       n: {
-        a0: { who: "陌生男子", text: "「我跟你講，剛剛有一個人在線上跟我約架，超白癡的！你要不要一起來賭他敢不敢來？」", ch: [["勸他別去，這樣太危險了", "a1", 4, "出面勸阻"], ["不管他，隨便他吧", "e0", 0, "不管他"]] },
+        a0: { who: "陌生男子", text: "「我跟你講，剛剛有一個人在線上跟我約架，超白癡的！你要不要一起來賭他敢不敢來？」", ch: [["勸他別去，這樣太危險了", "a1", 4, "出面勸阻"], ["不管他，隨便他吧", "e0", 0, "不管他"]], frog: [["奶蛙保護你", "x1", 0, "奶蛙保護你"]] },
+        x1: { who: "", text: "奶蛙張開雙手擋在提刀的人面前，當場反殺！", img: "egg_maple", snd: 1, next: "z1" },
+        z1: { end: 1, egg: 1, title: "彩蛋結局｜奶蛙保護你", desc: "這只是彩蛋，不計分。現實中沒有奶蛙，請不要赴約，遇到危險先離開並報警（110）。" },
         a1: { who: "", text: "你決定勸他。你要怎麼說？", ch: [["建議他全程錄音錄影，並選擇設有監視器的公共場所赴約。", "eA", 2, "建議錄影＋公共場所赴約"], ["建議他取消赴約，保留對話紀錄，透過線上管道處理糾紛。", "eB", 6, "建議取消赴約"], ["建議他找幾位朋友陪同赴約，避免獨自面對對方。", "eC", 3, "建議找朋友陪同"]] },
         e0: { end: 1, title: "未完危機", desc: "你轉身離開。後來新聞報導，他赴約時與對方爆發衝突，遭到持刀砍傷。（改編自真實事件，內容已簡化）" },
         eA: { end: 1, title: "證據不等於安全", desc: "錄音錄影及監視器有助於事後蒐證，卻無法阻止當下的暴力行為。" },
@@ -16,47 +18,60 @@ const Quiz = (() => {
     mrt: { no: 2, loc: "捷運站・月台區", src: SRC, start: "b0",
       know: "在公共場所遇到陌生人糾纏、質問或情緒失控時，不必說服對方，也不必證明自己沒錯。優先拉開距離，往人多、有站務人員或監視器的位置移動，向站務人員或警察求助，必要時撥 110。旁人遇到這類情況，可以主動靠近當事人、詢問是否需要協助並通知站務人員，避免與對方正面衝突。",
       n: {
-        b0: { who: "", text: "月台上，一名陌生男子突然擋在你面前，質問你：「你長得像我妹妹，在我的生活裡出現你是什麼意思！」你想離開，他卻說：「那你去別車廂，我為什麼要離開？」周圍的乘客紛紛投來視線。", ch: [["「我又不認識你，為什麼是我要離開？你去別的車廂啊！」", "eA", 2, "當面爭辯"], ["拿起手機錄影，並警告對方停止行為", "eB", 6, "主動換位置"], ["拉開距離，向附近乘客及站務人員求助。", "eC", 10, "向乘客及站務人員求助"]] },
+        b0: { who: "", text: "月台上，一名陌生男子突然擋在你面前，質問你：「你長得像我妹妹，在我的生活裡出現你是什麼意思！」你想離開，他卻說：「那你去別車廂，我為什麼要離開？」周圍的乘客紛紛投來視線。", ch: [["「我又不認識你，為什麼是我要離開？你去別的車廂啊！」", "eA", 2, "當面爭辯"], ["拿起手機錄影，並警告對方停止行為", "eB", 6, "主動換位置"], ["拉開距離，向附近乘客及站務人員求助。", "eC", 10, "向乘客及站務人員求助"]], frog: [["奶蛙出來把他踹走", "x1", 0, "奶蛙出來把他踹走"]] },
+        x1: { who: "", text: "奶蛙衝出來，一腳把他踹走！", img: "egg_mrt", snd: 1, next: "z1" },
+        z1: { end: 1, egg: 1, title: "彩蛋結局｜奶蛙飛踢", desc: "這只是彩蛋，不計分。現實中請拉開距離，向站務人員或警察求助。" },
         eA: { end: 1, title: "衝突升級風險", desc: "合理維護自己的權益沒有錯，但持續爭辯可能使衝突升級。所幸其他乘客出面勸開，場面才沒有失控。" },
         eB: { end: 1, title: "保持警覺", desc: "你有危機意識，但對方可能繼續尾隨。你一邊留意身後，一邊走向站務人員的位置才安心。" },
         eC: { end: 1, title: "最佳結局｜外部協助", desc: "你兼顧了安全距離與外部協助。一位熱心的女乘客走上前站在你身旁，其他乘客也陸續靠近，男子見狀退開，站務人員隨即趕到處理。" } } },
     chat: { no: 3, loc: "街頭・公園旁", src: SRC, start: "c0",
       know: "街頭搭訕本身不一定違法，但對方明確被拒絕後仍持續糾纏、尾隨，或未經同意偷拍並公開影像，可能涉及跟蹤騷擾、妨害隱私、妨害名譽等法律責任（依個案認定）。遇到時：明確拒絕後離開，往人多或有店員的地方移動；保存截圖、影片連結、時間等證據；向平台檢舉並要求下架；必要時報警（110），或洽法律扶助基金會等單位尋求協助。",
       n: {
-        c0: { who: "強森先生", text: "「哈囉～我是在做街頭搭訕實驗的，可以認識一下嗎？跟我去附近喝個飲料、聊聊天？我不會亂來啦，這是我的頻道企劃！」", ch: [["停下來，問他想做什麼", "c1", 0, "停下詢問"], ["快步往人多的地方移動", "c1", 2, "往人多處移動"]] },
+        c0: { who: "強森先生", text: "「哈囉～我是在做街頭搭訕實驗的，可以認識一下嗎？跟我去附近喝個飲料、聊聊天？我不會亂來啦，這是我的頻道企劃！」", ch: [["停下來，問他想做什麼", "c1", 0, "停下詢問"], ["快步往人多的地方移動", "c1b", 2, "往人多處移動"], ["跟他回家", "eHome", 0, "跟他回家"]], frog: [["介紹奶綠給他認識", "x1", 0, "介紹奶綠給他認識"]] },
+        x1: { who: "強森先生", text: "「美女別走那麼快嘛 等等我 個性這麼強勢的女人不太好喔」", img: "egg_back", snd: 1, ch: [["奶綠帶著奶家人一起見強森先生", "x2", 0, "奶家人一起見強森先生"]] },
+        x2: { who: "", text: "奶綠帶著奶家人一起現身，把強森先生團團圍住。", img: "egg_family", snd: 1, next: "z2" },
+        z2: { end: 1, egg: 1, title: "彩蛋結局｜奶家人集合", desc: "這只是彩蛋，不計分。" },
         c1: { who: "", text: "你的拒絕沒有讓他離開，他仍一路跟著你，追問你的名字與聯絡方式……", ch: [["拗不過他，給了他 LINE", "c2", 0, "妥協給予 LINE"], ["走進附近的商店向店員求助", "c2", 3, "進入商店求助"]] },
         c2: { who: "", text: "幾天後，你發現自己被偷拍的畫面被公開在網路上，下面還有不少留言。你要怎麼處理？", ch: [["直接私訊他，要求他刪除影片", "c3", 0, "直接要求刪除影片"], ["保存證據，向平台要求下架", "c3", 2, "保存證據並要求下架"], ["向平台檢舉，之後不再與他聯絡", "eW", 3, "平台檢舉、不再聯絡"], ["保存證據並尋求法律協助", "eBest", 5, "保存證據、尋求法律協助"]] },
         c3: { who: "", text: "對方拒絕下架影片，說這只是「頻道內容」。", ch: [["封鎖對方，不再理會", "eBlock", 0, "封鎖對方"], ["循法律途徑處理", "eLaw", 2, "循法律途徑"], ["接受他用馬賽克處理影片", "eMos", 1, "接受馬賽克"]] },
+        eHome: { end: 1, title: "危險結局｜跟他回家", desc: "你跟著陌生人離開了人多的地方，也失去了求助的機會。遇到糾纏時，不要獨自跟陌生人到其他地方。" },
         eBlock: { end: 1, title: "未完危機", desc: "影片仍在網路上流傳，問題沒有真正解決。" },
         eLaw: { end: 1, title: "法律維權", desc: "你選擇用法律保護自己，過程需要時間與證據，但有機會讓對方負起責任。" },
         eMos: { end: 1, title: "有限妥協", desc: "馬賽克只能降低被認出的風險，被偷拍的事實與影片仍然存在。" },
         eW: { end: 1, title: "等待處理", desc: "平台檢舉能讓影片被審查，但結果需要等待，也沒有留下可用於後續追究的證據。" },
         eBest: { end: 1, title: "最佳結局｜雙重防護", desc: "你成功脫離糾纏，並保存證據、尋求法律協助，同時保護了自己的安全與權益。" } } }
   };
-  let ev, node, pts, picks, stage, id, open = false, hold = null;
+  EVENTS.chat.n.c1b = { ...EVENTS.chat.n.c1, img: "follow" }; // 快步離開時，換成被尾隨的畫面
+  let list, ev, node, pts, picks, stage, id, open = false, hold = null, approached = false;
   const grade = s => s >= 10 ? ["S", "#ffd54a"] : s >= 8 ? ["A", "#6fe3a0"] : s >= 6 ? ["B", "#8ecbff"] : s >= 4 ? ["C", "#ffb86b"] : ["D", "#ff8a8a"];
-  const leave = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "ControlLeft", keyCode: 17 })); // 結束互動（等同按 Ctrl）
+  const leave = () => window.exitActive && window.exitActive(); // 結束互動
 
   function start(eid, onClose) {
     id = eid; ev = EVENTS[eid]; pts = 0; picks = []; open = true; hold = onClose || null;
     if (document.exitPointerLock) document.exitPointerLock();
     $("#ev").classList.add("on"); $("#evLoc").textContent = "📍 " + ev.loc; $("#evTag").textContent = "EVENT 0" + ev.no;
     $("#evRes").style.display = "none"; $("#evUI").style.display = "";
-    const im = new Image(); $("#evBg").style.backgroundImage = "none"; im.onload = () => { $("#evBg").style.backgroundImage = `url(${im.src})`; }; im.src = `assets/event${ev.no}.jpg`; // 選用：放背景圖
+    $("#evBg").dataset.src = ""; $("#evBg").style.backgroundImage = "none"; Frog.stop();
     go(ev.start);
   }
   function go(k) {
     node = ev.n[k]; if (node.end) return finish(node);
+    setBg(`assets/${node.img || "event" + ev.no}.jpg`); if (node.snd) Frog.play();
     stage = 0; $("#evName").style.display = node.who ? "" : "none"; $("#evName").textContent = node.who;
     $("#evTx").textContent = node.text; $("#evTx").className = node.who ? "" : "nar"; $("#evCh").innerHTML = ""; $("#evNext").style.display = "";
   }
-  function advance() {
-    if (!open || stage || !node.ch) return;
-    $("#evCh").innerHTML = node.ch.map(([t], i) => `<button data-i="${i}"><b>${i + 1}</b>${esc(t)}</button>`).join(""); stage = 1; $("#evNext").style.display = "none";
+  function setBg(src) {
+    const el = $("#evBg"); if (el.dataset.src === src) return; el.dataset.src = src; el.style.backgroundImage = "none";
+    const im = new Image(); im.onload = () => { if (el.dataset.src === src) el.style.backgroundImage = `url(${src})`; }; im.src = src;
   }
-  function choose(i) { const c = node.ch && node.ch[i]; if (!c || !stage) return; pts += c[2]; picks.push([c[3], c[2]]); go(c[1]); }
+  function advance() {
+    if (!open || stage) return; if (node.next) return go(node.next); if (!node.ch) return;
+    list = node.ch.concat((Frog.met && node.frog) || []);
+    $("#evCh").innerHTML = list.map(([t], i) => `<button data-i="${i}"><b>${Keys.label("c" + (i + 1))}</b>${esc(t)}</button>`).join(""); stage = 1; $("#evNext").style.display = "none";
+  }
+  function choose(i) { const c = list && list[i]; if (!c || !stage) return; pts += c[2]; picks.push([c[3], c[2]]); go(c[1]); }
   function finish(n) {
-    const sc = Math.min(10, pts), [g, col] = grade(sc);
+    const sc = n.egg ? 0 : Math.min(10, pts), [g, col] = grade(sc);
     if (window.Crisis) Crisis.finishEvent(id, sc);
     $("#evUI").style.display = "none";
     $("#evRes").innerHTML = `<div class="rc"><div class="rh"><span>✔ 事件結束</span><span>EVENT 0${ev.no}</span></div>
@@ -68,13 +83,13 @@ const Quiz = (() => {
     $("#evRes").style.display = "block"; $("#evRes").scrollTop = 0;
     $("#evAgain").onclick = () => start(id, hold); $("#evDone").onclick = close;
   }
-  function close() { open = false; $("#ev").classList.remove("on"); const cb = hold; hold = null; if (cb) cb(); }
+  function close() { Frog.stop(); open = false; $("#ev").classList.remove("on"); const cb = hold; hold = null; if (cb) cb(); }
 
   $("#evBox").onclick = advance; $("#evCh").onclick = e => { const b = e.target.closest("button"); if (b) choose(+b.dataset.i); };
   addEventListener("keydown", e => { // 對話中：空白鍵／Enter 繼續，數字鍵選擇；其餘按鍵不傳給遊戲
     if (!open) return; e.stopImmediatePropagation();
-    if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); advance(); }
-    else if (/^[1-9]$/.test(e.key)) choose(+e.key - 1);
+    if (Keys.is(e, "next") || e.code === "Enter") { e.preventDefault(); advance(); }
+    else { const i = [1, 2, 3, 4].findIndex(n => Keys.is(e, "c" + n)); if (i >= 0) choose(i); }
   }, true);
 
   // ── 把事件放進 3D 城鎮（等遊戲載入完成後再建立）──
@@ -100,13 +115,18 @@ const Quiz = (() => {
     const st = 20, nx = roadNodes[st].nb[0]; r.rig.position.copy(roadNodes[st].pos); scene.add(r.rig);
     const w = { ...r, prev: st, tgt: nx, tPos: roadNodes[nx].pos.clone(), spd: 2.4, ph: 0, fly: false, vel: new THREE.Vector3(), rec: 0, stuckT: 0, inVehicle: null, cooled: new Map(), boardCooldown: 0 };
     walkers.push(w);
-    let cool = 0;
+    window.Spots = { maple: () => new THREE.Vector3(bx, TOP_Y, bz), mrt: () => new THREE.Vector3(-28.4, TOP_Y, 0), chat: () => w.rig.position };
+    const far = new THREE.Vector3(9999, 0, 9999), spd = w.spd;
+    const talk = onClose => { w.spd = 0; start("chat", () => { w.spd = spd; if (onClose) onClose(); }); };
+    interactables.push({ type: "play", label: "強森先生", pos: () => approached && !w.inVehicle ? w.rig.position : far,
+      exit: () => player.rig.position.clone(), msg: () => { talk(leave); return "🎤 你和強森先生搭話"; } });
     setInterval(() => {
-      if (open || activeAct || $("#intro").classList.contains("on") || performance.now() < cool) return;
-      const p = player.rig.position, q = w.rig.position;
-      if (Math.hypot(p.x - q.x, p.z - q.z) < 2.6) { const sp = w.spd; w.spd = 0; start("chat", () => { w.spd = sp; cool = performance.now() + 60000; }); }
+      if (open || activeAct || (window.Police && Police.locked) || $("#intro").classList.contains("on")) return;
+      const p = player.rig.position, q = w.rig.position, d = Math.hypot(p.x - q.x, p.z - q.z);
+      if (approached) w.spd = d < 3.4 ? 0 : spd; // 玩家靠近時停下來等按 F
+      else if (d < 2.6) { approached = true; talk(); }
     }, 250);
   }
   const iv = setInterval(() => { try { if (ready) { clearInterval(iv); setupWorld(); } } catch (e) {} }, 300);
-  return { start };
+  return { start, reset() { approached = false; } };
 })();

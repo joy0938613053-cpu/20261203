@@ -159,8 +159,9 @@ function draw() {
   updateVehicles(dt);
   updateWalkers(dt);
   updatePlayer(dt, sec);
+  if (window.Police) Police.update(dt);
   if (fpv) updateFPV();
-  else if (activeAct && activeAct.v) { lookAtPt.copy(player.rig.position); updateCamera(); }
+  else if ((activeAct && activeAct.v) || (window.Police && Police.locked)) { lookAtPt.copy(player.rig.position); updateCamera(); }
   else if (lookAtPt.x || lookAtPt.z) { lookAtPt.set(0, 2.5, 0); updateCamera(); }
   renderer.render(scene, camera);
 }
@@ -288,17 +289,17 @@ function buildInnerZones() {
   addCollider(-13, 13, 3.4, 2.9);
   scene.add(mall);
 
-  const arc = new THREE.Group(); arc.position.set(13, TOP_Y, 13);
+  const arc = window.arcade = new THREE.Group(); arc.position.set(13, TOP_Y, 13);
   const aGlass = getGlowMat(0xcaf0f8, 0x90e0ef, 0.15, 0.22, true);
   [0xff70a6, 0x70d6ff].forEach((c, i) => {
-    const px = -2.4 + i * 1.6;
+    const px = -3.6 + i * 1.5;
     addMesh(arc, getGeo("pbBody", () => new THREE.BoxGeometry(1.3, 2.3, 1.3)), getMat(c, 0.6, 0.12), px, 1.15, -1.8);
     addMesh(arc, getGeo("pbScr", () => new THREE.BoxGeometry(0.55, 0.45, 0.1)), getGlowMat(0xffffff, 0xff70a6, 0.85, 1, true), px - 0.25, 1.4, -1.1, 0, 0, 0, false, false);
     addCollider(13 + px, 11.2, 0.68, 0.68);
-    interactables.push({ type: "play", label: "拍貼機", msg: () => "📸 喀嚓！拍貼完成", pos: () => new THREE.Vector3(13 + px, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + px, TOP_Y, 12.7) });
+    interactables.push({ type: "play", label: "拍貼機", msg: () => (Booth.open(), "📸 拍貼機"), pos: () => new THREE.Vector3(13 + px, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + px, TOP_Y, 12.7) });
   });
   [0xffbe0b, 0x8338ec, 0xff595e].forEach((c, i) => {
-    const cx = 1.0 + i * 1.3;
+    const cx = 1.2 + i * 1.2;
     addMesh(arc, getGeo("cwBase", () => new THREE.BoxGeometry(1.05, 0.95, 1.0)), getMat(c, 0.58, 0.15), cx, 0.475, -1.6);
     addMesh(arc, getGeo("cwTop", () => new THREE.BoxGeometry(1.0, 1.05, 0.95)), aGlass, cx, 1.48, -1.6, 0, 0, 0, false, true);
     addCollider(13 + cx, 11.4, 0.55, 0.52);
@@ -311,7 +312,7 @@ function buildInnerZones() {
     addMesh(arc, getGeo("rod", () => new THREE.CylinderGeometry(0.02, 0.02, 0.35, 6)), getMat(0x333333), cx, 1.82, -1.6);
     addMesh(arc, getGeo("claw", () => new THREE.ConeGeometry(0.13, 0.15, 4, 1, true)), getMat(0x333333), cx, 1.6, -1.6);
     addMesh(arc, getGeo("cwCap", () => new THREE.BoxGeometry(1.08, 0.18, 1.03)), getMat(c), cx, 2.09, -1.6);
-    interactables.push({ type: "play", label: "夾娃娃機", msg: () => Math.random() < 0.4 ? "🧸 夾到娃娃了！" : "😢 差一點，Ctrl 後再按 F", pos: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7) });
+    interactables.push({ type: "play", label: "夾娃娃機", msg: () => (Claw.open(), "🧸 夾娃娃機"), pos: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7), exit: () => new THREE.Vector3(13 + cx, TOP_Y, 12.7) });
   });
   clerk(arc, 0, 0.2, 0xff70a6);
   scene.add(arc);
@@ -626,12 +627,20 @@ function createUniqueBuilding(style, x, z, rotY = 0) {
     addMesh(g, new THREE.BoxGeometry(3.6, 2.0, 0.2), getMat(0xadb5bd, 0.45, 0.4), 0, 1.0, 2.02);
     addMesh(g, new THREE.SphereGeometry(0.45, 8, 6), getGlowMat(0xff4d4d, 0xff0000, 1.2, 1, true), 0, 4.6, 0);
     addCollider(x, z, 2.6, 2.1);
-  } else if (style === 7) {
-    addMesh(g, new THREE.BoxGeometry(4.8, 4.6, 3.8), getMat(0x1d3557, 0.6, 0.25), 0, 2.3, 0);
-    addMesh(g, new THREE.BoxGeometry(5.0, 1.4, 4.0), getMat(0xf1faee, 0.7, 0.1), 0, 0.7, 0);
-    addMesh(g, new THREE.BoxGeometry(0.9, 0.3, 0.4), getGlowMat(0x3a86ff, 0x0077b6, 1.2, 1, true), -0.45, 4.8, 0);
-    addMesh(g, new THREE.BoxGeometry(0.9, 0.3, 0.4), getGlowMat(0xff4d4d, 0xd90429, 1.2, 1, true), 0.45, 4.8, 0);
-    addCollider(x, z, 2.5, 2.0);
+  } else if (style === 7) { // 警察局
+    const white = getMat(0xf8fafc, 0.7, 0.05), navy = getMat(0x14213d, 0.6, 0.2), blue = getMat(0x1d4ed8, 0.6, 0.2), gold = getMat(0xf2c94c, 0.35, 0.6);
+    const B = (w, h, d, m, px, py, pz) => addMesh(g, new THREE.BoxGeometry(w, h, d), m, px, py, pz);
+    B(5.4, 3.8, 4.0, white, 0, 1.9, 0); B(5.5, 0.7, 4.1, navy, 0, 0.35, 0); B(5.5, 0.4, 4.1, blue, 0, 2.7, 0); B(5.8, 0.35, 4.4, navy, 0, 3.95, 0);
+    B(2.2, 0.18, 1.0, blue, 0, 2.3, 2.4); B(1.5, 1.9, 0.14, navy, 0, 0.95, 2.04);
+    for (const px of [-1.85, 1.85]) B(1.1, 1.1, 0.14, winB, px, 1.55, 2.03);
+    B(2.0, 0.22, 0.6, white, 0, 4.23, 1.3);
+    B(0.85, 0.42, 0.5, getGlowMat(0xff4d4d, 0xd90429, 1.2, 1, true), -0.47, 4.55, 1.3);
+    B(0.85, 0.42, 0.5, getGlowMat(0x3a86ff, 0x0077b6, 1.2, 1, true), 0.47, 4.55, 1.3);
+    for (const k of [1, -1]) { // 前後警徽
+      addMesh(g, new THREE.CylinderGeometry(0.42, 0.42, 0.12, 6), gold, 0, 3.35, k * 2.07, _PI / 2, 0, 0);
+      addMesh(g, new THREE.CylinderGeometry(0.2, 0.2, 0.16, 5), blue, 0, 3.35, k * 2.08, _PI / 2, 0, 0);
+    }
+    addCollider(x, z, 2.8, 2.1);
   } else if (style === 8) {
     addMesh(g, new THREE.BoxGeometry(5.4, 3.8, 4.2), getMat(0xe2e8f0, 0.75, 0.08), 0, 1.9, 0);
     for (const cx of [-1.8, -0.6, 0.6, 1.8]) addMesh(g, new THREE.CylinderGeometry(0.2, 0.24, 3.6, 8), getMat(0xf8f9fa, 0.7, 0.05), cx, 1.8, 2.15);
@@ -898,7 +907,7 @@ function populateExpandedCity() {
   for (let i = 0, n = 0; i < 900 && n < 80; i++) {
     const x = _rand(-55, 55), z = _rand(-55, 55);
     if (Math.max(Math.abs(x), Math.abs(z)) < 30 && (Math.abs(x) < 20 || Math.abs(z) < 20)) continue;
-    if ((x > 26 && z < -26) || RD.some(r => Math.abs(x - r) < 7 || Math.abs(z - r) < 7) || hitCollider(x, z, 2.2)) continue;
+    if ((x > 26 && z < -26) || RD.some(r => Math.abs(x - r) < 7 || Math.abs(z - r) < 7) || hitCollider(x, z, 2.2) || [[-30.6, -15.5], [-28.4, 0], [36, 31]].some(([a, b]) => Math.hypot(x - a, z - b) < 5) || interactables.some(it => Math.hypot(it.pos().x - x, it.pos().z - z) < 4)) continue;
     createTree(x, TOP_Y, z, _rand(0.7, 1.15), i % 6 === 0); n++;
   }
   addStreetLamps();
@@ -919,7 +928,7 @@ function addStreetLamps() {
 }
 
 function mergeStatic() {
-  const dyn = new Set([ferrisWheel, carouselGrp, pirateShip, dropCar, coasterCar, hotBalloon, waterRing, ...swings.map(s => s.piv), ...balloons.map(b => b.g), ...drops.map(d => d.m)]);
+  const dyn = new Set([window.arcade, ferrisWheel, carouselGrp, pirateShip, dropCar, coasterCar, hotBalloon, waterRing, ...swings.map(s => s.piv), ...balloons.map(b => b.g), ...drops.map(d => d.m)]);
   const bins = new Map(), dead = [];
   scene.updateMatrixWorld(true);
   (function walk(o) {
@@ -1057,7 +1066,10 @@ function knock(v) {
   const p = v.mesh.position;
   for (const o of vehicles) {
     const x = o.mesh.position.x - p.x, z = o.mesh.position.z - p.z;
-    if (o !== v && !o.air && Math.hypot(x, z) < 2.7 && Math.abs(o.mesh.position.y - p.y) < 1.5) o.air = new THREE.Vector3(x * 5, 13, z * 5);
+    if (o !== v && !o.air && Math.hypot(x, z) < 2.7 && Math.abs(o.mesh.position.y - p.y) < 1.5) {
+      o.air = new THREE.Vector3(x * 5, 13, z * 5);
+      if (v.state === "player" && window.Police) Police.alert();
+    }
   }
 }
 function flyVehicles(dt) {
@@ -1356,7 +1368,7 @@ function lockMouse() {
   try { const p = renderer.domElement.requestPointerLock(); if (p) p.catch(() => {}); } catch (e) {}
 }
 function updateFPV() {
-  if (!document.pointerLockElement) {
+  if (!document.pointerLockElement && !window.camLock) {
     const r = mouseX / innerWidth;
     if (r < 0.04) fpvYaw += 0.03; else if (r > 0.96) fpvYaw -= 0.03;
   }
@@ -1373,6 +1385,7 @@ function bindEvents() {
   dom.addEventListener("pointerdown", (e) => { dom.focus(); if (fpv) lockMouse(); dragging = true; px = e.clientX; py = e.clientY; });
   window.addEventListener("pointermove", (e) => {
     mouseX = e.clientX;
+    if (window.camLock) return;
     if (!dragging && !(fpv && e.pointerType === "mouse")) return;
     const touch = e.pointerType !== "mouse" || !fpv;
     const dx = touch ? e.clientX - px : e.movementX, dy = touch ? e.clientY - py : e.movementY;
@@ -1405,29 +1418,32 @@ function bindEvents() {
     activeAct = null; syncHUD();
   };
 
+  window.exitActive = exitActive;
+
   const handleKey = (e, down) => {
-    const c = e.code;
-    if (c === "KeyW" || c === "ArrowUp") { keys.w = down; e.preventDefault(); }
-    if (c === "KeyA" || c === "ArrowLeft") { keys.a = down; e.preventDefault(); }
-    if (c === "KeyS" || c === "ArrowDown") { keys.s = down; e.preventDefault(); }
-    if (c === "KeyD" || c === "ArrowRight") { keys.d = down; e.preventDefault(); }
-    if (c === "Space") { keys.space = down; if (activeAct && activeAct.v && activeAct.v.canFly) e.preventDefault(); }
-    if (c === "ShiftLeft" || c === "ShiftRight") keys.shift = down;
-    if (down && c === "KeyR" && !e.repeat) {
+    if (down && window.Police && Police.locked && !Keys.is(e, "view")) return;
+    const is = id => Keys.is(e, id), alt = k => e.code === k && !Keys.used(k);
+    if (is("w") || alt("ArrowUp")) { keys.w = down; e.preventDefault(); }
+    if (is("a") || alt("ArrowLeft")) { keys.a = down; e.preventDefault(); }
+    if (is("s") || alt("ArrowDown")) { keys.s = down; e.preventDefault(); }
+    if (is("d") || alt("ArrowRight")) { keys.d = down; e.preventDefault(); }
+    if (is("up")) { keys.space = down; if (activeAct && activeAct.v && activeAct.v.canFly) e.preventDefault(); }
+    if (is("down")) keys.shift = down;
+    if (down && is("view") && !e.repeat) {
       fpv = !fpv;
       if (fpv) lockMouse(); else if (document.exitPointerLock) document.exitPointerLock();
       if (fpv) { fpvYaw = player ? player.rig.rotation.y : 0; toast("👁️ 已切換為第一人稱視角（滾輪可拉近拉遠看主角）", "rgba(19,115,51,0.94)", 1800); }
       else { updateCamera(); toast("🛸 已切換回空中攝影機", "rgba(29,99,184,0.94)", 1500); }
       syncHUD();
     }
-    if (down && c === "KeyM" && !e.repeat) {
+    if (down && is("unstuck") && !e.repeat) {
       exitActive(); faintTimer = 0; player.piv.rotation.set(0, 0, 0); player.rig.rotation.set(0, 0, 0);
       const p = player.rig.position, d = n => n.pos.distanceTo(p);
       const n = roadNodes.filter(n => d(n) > 3 && walkable(n.pos.x, n.pos.z, 0.6)).sort((a, b) => d(a) - d(b))[0];
       if (n) p.copy(n.pos);
       toast("🧭 已脫困到附近路口", "rgba(19,115,51,0.94)"); syncHUD();
     }
-    if (down && c === "KeyF" && !e.repeat && !activeAct && nearAct && faintTimer <= 0) {
+    if (down && is("act") && !e.repeat && !activeAct && nearAct && faintTimer <= 0) {
       activeAct = nearAct;
       if (activeAct.type === "swing") { activeAct.entry.occ = true; setSeated(true); }
       else if (activeAct.type === "slide") { slideT = 0; setSeated(true); }
@@ -1441,11 +1457,12 @@ function bindEvents() {
         const v = activeAct.v;
         if (v.state === "npc" && v.driver) {
           const kicked = v.driver;
+          if (window.Police) Police.alert();
           kicked.inVehicle = null; kicked.boardCooldown = 3.5;
           kicked.rig.visible = true; kicked.rig.position.copy(safeExitPos(v));
           const nearest = roadNodes.reduce((b, n, idx) => n.pos.distanceTo(kicked.rig.position) < roadNodes[b].pos.distanceTo(kicked.rig.position) ? idx : b, 0);
           kicked.prev = nearest; kicked.tgt = roadNodes[nearest].nb[0]; kicked.tPos = roadNodes[kicked.tgt].pos.clone();
-          toast(`🚗 已駕駛${v.name}，原駕駛已下車！`, "rgba(230,57,70,0.92)");
+          toast(`🚗 已駕駛${v.name}，原駕駛已下車！警車出動了！`, "rgba(230,57,70,0.92)");
         }
         v.driver = "player"; v.state = "player"; v.drvSpd = 0; v.curSpd = 0;
         v.seat.visible = false; if (v.kind === "car" || v.kind === "tesla") setSeated(true, 0.1);
@@ -1453,7 +1470,7 @@ function bindEvents() {
       }
       syncHUD();
     }
-    if (down && (c === "ControlLeft" || c === "ControlRight" || e.keyCode === 17)) exitActive();
+    if (down && is("exit")) exitActive();
   };
   window.addEventListener("keydown", (e) => handleKey(e, true), { passive: false });
   window.addEventListener("keyup", (e) => handleKey(e, false));
@@ -1465,6 +1482,7 @@ function bindEvents() {
 }
 
 function mouseWheel(e) {
+  if (window.camLock) return false;
   if (fpv) fpvDist = _constrain(fpvDist + e.delta * 0.01, 0, 14);
   else { viewSize = _constrain(viewSize + e.delta * 0.035, 24, 220); updateCamera(); }
   return false;
@@ -1481,12 +1499,13 @@ function syncHUD() {
   if (activeAct) {
     const n = activeAct.v ? `駕駛${activeAct.v.name}` : `${activeAct.label}中`;
     st.innerHTML = `狀態：<strong style="color:#0f766e">${n}（${vMode}）</strong>`;
-    pr.style.display = "block"; pr.innerHTML = activeAct.v && activeAct.v.canFly ? `${n} ｜ <span class="key">空白鍵</span> 飛行 ／ <span class="key">Shift</span> 下降 ｜ <span class="key">Ctrl</span> 離開` : `${n} ｜ 按 <span class="key">Ctrl</span> 離開`;
+    pr.style.display = "block"; pr.innerHTML = activeAct.v && activeAct.v.canFly ? `${n} ｜ <span class="key">${Keys.label("up")}</span> 飛行 ／ <span class="key">${Keys.label("down")}</span> 下降 ｜ <span class="key">${Keys.label("exit")}</span> 離開` : `${n} ｜ 按 <span class="key">${Keys.label("exit")}</span> 離開`;
+    if (window.nearBalloon && nearBalloon()) pr.innerHTML = `靠近熱氣球 ｜ 按 <span class="key">${Keys.label("act")}</span> 乘坐`;
   } else {
     st.innerHTML = `狀態：<strong>徒步探索中（${vMode}）</strong>`;
     if (nearAct) {
       const actTxt = nearAct.v && nearAct.v.state === "npc" ? `駕駛「${nearAct.v.name}」` : nearAct.label;
-      pr.style.display = "block"; pr.innerHTML = `靠近${actTxt} ｜ 按 <span class="key">F</span> 互動`;
+      pr.style.display = "block"; pr.innerHTML = `靠近${actTxt} ｜ 按 <span class="key">${Keys.label("act")}</span> 互動`;
     } else pr.style.display = "none";
   }
 }
@@ -1627,7 +1646,7 @@ function updateVehicles(dt) {
       const hr = (v.kind === "car" || v.kind === "tesla") ? 1.55 : 1.05;
       walkers.forEach(w => { if (!w.inVehicle && !w.fly && w.rec <= 0 && Math.hypot(w.rig.position.x - v.mesh.position.x, w.rig.position.z - v.mesh.position.z) < hr) { w.fly = true; w.rec = 2.4; w.vel.set(_rand(-8, 8), 12, _rand(-8, 8)); } });
       clerks.forEach(c => { if (!c.fly && c.rec <= 0 && Math.hypot(c.rig.position.x - v.mesh.position.x, c.rig.position.z - v.mesh.position.z) < hr) { c.fly = true; c.rec = 2.4; c.vel.set(_rand(-8, 8), 12, _rand(-8, 8)); } });
-      if (player && v.state === "npc" && !activeAct && faintTimer <= 0 && invulnTimer <= 0 && Math.hypot(player.rig.position.x - v.mesh.position.x, player.rig.position.z - v.mesh.position.z) < hr) {
+      if (player && v.state === "npc" && !activeAct && !(window.Police && Police.locked) && faintTimer <= 0 && invulnTimer <= 0 && Math.hypot(player.rig.position.x - v.mesh.position.x, player.rig.position.z - v.mesh.position.z) < hr) {
         faintTimer = 2.4; toast("💥 被車輛撞倒了！正在爬起來..."); syncHUD();
       }
     }
@@ -1668,6 +1687,7 @@ function driveLane(v, dt) {
 function updatePlayer(dt, sec) {
   player.rig.scale.setScalar(1);
   if (!player) return;
+  if (window.Police && Police.locked) return;
   if (invulnTimer > 0) { invulnTimer = Math.max(0, invulnTimer - dt); player.rig.visible = showMe() && Math.floor(invulnTimer * 12) % 2 === 0; }
   if (faintTimer > 0) {
     faintTimer -= dt; player.piv.rotation.z = _PI * 0.5 * Math.min(1, (2.4 - faintTimer) / 0.25) * Math.min(1, Math.max(0, faintTimer) / 0.6);
@@ -1678,7 +1698,12 @@ function updatePlayer(dt, sec) {
     return;
   }
 
-  const near = !activeAct ? interactables.find(it => !(it.type === "swing" && it.entry.occ) && Math.hypot(it.pos().x - player.rig.position.x, it.pos().z - player.rig.position.z) < 3.4) || null : null;
+  let near = null, best = 3.4; // 取距離最近的互動物件
+  if (!activeAct) for (const it of interactables) {
+    if (it.type === "swing" && it.entry.occ) continue;
+    const q = it.pos(), d = Math.hypot(q.x - player.rig.position.x, q.z - player.rig.position.z);
+    if (d < best) { best = d; near = it; }
+  }
   if (near !== nearAct) { nearAct = near; syncHUD(); }
 
   if (activeAct && activeAct.type === "swing") {

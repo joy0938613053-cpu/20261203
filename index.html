@@ -178,6 +178,14 @@
     .rc h2 { margin: 0 0 6px; font-size: 28px; } .rc h3 { margin: 18px 0 6px; font-size: 17px; color: #ffd98a; } .rc p { line-height: 1.7; margin: 4px 0; } .rc small { display: block; margin-top: 8px; color: #9a94b8; line-height: 1.5; }
     .rs { display: flex; align-items: baseline; gap: 4px; } .rs b { font-size: 44px; } .rs span { color: #b9b2d6; } .rs em { margin-left: auto; font: 900 28px var(--font); font-style: normal; } .rb { height: 12px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; } .rb i { display: block; height: 100%; border-radius: 99px; }
     .rp { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; } .rp li { display: flex; justify-content: space-between; gap: 10px; color: #d9d4ee; } .rp b { color: #6fe3a0; }
+    .tm { border: 0; background: #edf2f4; border-radius: 8px; padding: 6px 10px; font: 700 13px var(--font); cursor: pointer; } .tm:hover { background: #ffd166; }
+    .star { position: fixed; z-index: 20; display: none; transform: translate(-50%, -100%); pointer-events: none; text-align: center; white-space: nowrap; }
+    .star svg { display: block; margin: auto; width: 42px; height: 42px; fill: #e3bd2f; filter: drop-shadow(0 0 8px #ffe27a); animation: tw 1.4s infinite; }
+    .star span { font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 4px #000; }
+    #cut { position: fixed; inset: 0; z-index: 250; background: #000; display: none; } #cut video, #cut img { width: 100%; height: 100%; object-fit: contain; }
+    #story { position: fixed; inset: 0; z-index: 200; display: none; background: #000; cursor: pointer; }
+    #story img { width: 100%; height: 100%; object-fit: contain; }
+    #story p { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(700px, 88vw); margin: 0; padding: 16px 20px; border-radius: 22px; background: rgba(255,255,255,.93); color: #2a2438; font: 700 18px var(--font); text-align: center; }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -230,6 +238,8 @@
       <h1>⚙️ 遊戲設定</h1><p class="sub">主選單背景</p>
       <div class="set"><span>背景鏡頭自動環繞</span><input id="cRot" type="checkbox"></div>
       <div class="set"><span>晝夜更替速度</span><select id="cSpd"><option value="1">正常</option><option value="3">快（預設）</option><option value="6">很快</option></select></div>
+      <h3>快捷鍵（點一下再按新按鍵，Esc 取消）</h3><div id="keys"></div>
+      <div class="bar"><button class="btn alt" id="keyReset">還原預設按鍵</button><button class="btn" id="goHome">🏠 返回主頁面</button></div>
       <div class="bar"><button class="btn alt back">◀ 返回主選單</button></div>
     </div></section>
     <section class="pg p"><div class="panel">
@@ -249,8 +259,7 @@
       <span>🧚 3D 擴建繁茂城鎮＋遊樂園</span>
       <span class="badge" id="clock">☀️ 09:45</span>
     </div>
-    WASD 移動｜F 互動／坐下／上車｜Ctrl 離開｜R 第一人稱｜M 脫困<br />
-    滑鼠環視、滾輪遠近｜空白／Shift 特斯拉飛行升降<br />
+    <span id="keyHint"></span><br />
     <span id="yawInfo"></span> <span id="pitchInfo"></span> 🔍<span id="zoomInfo">76</span> <span id="tlBadge">🟢</span><br />
     <span id="status">狀態：<strong>徒步探索中（空中視角）</strong></span>
   </div>
@@ -266,6 +275,7 @@
   </div>
 
   <div id="toast"></div>
+  <div id="cut"></div>
   <div id="prompt"></div>
   <div id="dpad">
     <div></div><button class="dbtn" data-k="w">W</button><div></div>
@@ -276,8 +286,13 @@
       <div id="evUI"><span class="evp" id="evLoc"></span><span class="evp" id="evTag"></span><div id="evCh"></div>
         <div id="evBox"><div id="evName"></div><p id="evTx"></p><i class="evn" id="evNext">▼</i></div></div>
       <div id="evRes"></div></div>
+  <script src="features.js"></script>
+  <script src="claw.js"></script>
+  <script src="assets/booth/data.js"></script>
+  <script src="booth.js"></script>
   <script src="events.js"></script>
   <script src="intro.js"></script>
   <script src="sketch.js"></script>
+  <script src="police.js"></script>
 </body>
 </html>

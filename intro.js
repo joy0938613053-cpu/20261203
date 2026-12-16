@@ -11,13 +11,15 @@
     ["k3", "🎤", "街頭防身術", "「街頭搭訕」拿到最高分", p => (p.ev || {}).chat >= 9],
     ["all", "🏅", "全部事件完成", "完成全部 3 個事件", p => Object.keys(p.ev || {}).length >= 3],
     ["perfect", "💯", "危機意識滿分", "累積分數 29 分以上", p => sumEv(p) >= 29],
-    ["fast", "⚡", "神速反應", "5 分鐘內完成全部事件", (p, r) => r.done && r.t <= 300]
+    ["fast", "⚡", "神速反應", "5 分鐘內完成全部事件", (p, r) => r.done && r.t <= 300],
+    ["end", "🎈", "乘風而去", "搭上熱氣球，看完隱藏結局", p => !!p.ending, true]
   ];
   const TABS = { score: ["🏆 累積分數", p => sumEv(p), v => v + " 分", 1], time: ["⚡ 最快通關", p => p.bestTime, v => v + " 秒", -1], ach: ["🎖️ 成就", p => p.ach.length, v => v + " 個", 1], play: ["⏱️ 時數", p => p.playSec, fmt, 1] };
   let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   db = db || {}; db.players = db.players || {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   let me = null, page = 0, tab = "score", playing = false, pending = null;
+  let inGame = false;
   let run = {}, runT0 = performance.now();
   const sumEv = p => Object.values(p.ev || {}).reduce((a, b) => a + b, 0);
   const msg = t => { $("#msg").textContent = t; };
@@ -27,10 +29,12 @@
   function show(n) {
     page = n; document.querySelectorAll("#intro .pg").forEach((el, i) => el.classList.toggle("on", i === n));
     if (n === 0) renderClip();
-    if (n === 1) $("#rHint").textContent = flow === "start" ? "按空白鍵繼續 ▶　Esc 回主選單" : "按 Esc 或左上角「返回」回主選單";
+    if (n === 1) $("#rHint").textContent = flow === "start" ? `按${Keys.label("next")}繼續 ▶　Esc 回主選單` : "按 Esc 或左上角「返回」回主選單";
     if (n === 2) { $("#name").value = (me || db.players[db.last] || {}).name || ""; if (matchMedia("(pointer:fine)").matches) $("#name").focus(); }
     if (n === 3) render();
     if (n === 5) renderLoad();
+    document.querySelectorAll("#intro .back:not(.rback)").forEach(b => b.textContent = inGame ? "◀ 返回遊戲" : "◀ 返回主選單");
+    $("#goHome").style.display = inGame ? "" : "none";
   }
   const row = (ic, k, v) => `<div class="row"><i>${ic}</i><span>${k}</span><b>${esc(v)}</b></div>`;
   function renderClip() {
@@ -53,7 +57,7 @@
     const rows = ps.filter(x => get(x) > 0).sort((a, b) => (get(b) - get(a)) * dir).slice(0, 5);
     $("#tabs").innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${v[0]}</button>`).join("");
     $("#board").innerHTML = rows.length ? rows.map((x, i) => `<li class="${x === me ? "me" : ""}"><i>${["🥇", "🥈", "🥉"][i] || i + 1}</i><span>${esc(x.name)}</span><b>${showV(get(x))}</b></li>`).join("") : "<li class='empty'>還沒有紀錄，成為第一位上榜的人吧！</li>";
-    $("#ach").innerHTML = ACH.map(([id, ic, nm, ds]) => `<div class="a ${p && p.ach.includes(id) ? "got" : ""}"><span>${ic}</span><b>${nm}</b><small>${ds}</small></div>`).join("");
+    $("#ach").innerHTML = ACH.map(([id, ic, nm, ds, , hidden]) => { if (hidden && !(p && p.ach.includes(id))) [ic, nm, ds] = ["❓", "隱藏成就", "？？？"]; return `<div class="a ${p && p.ach.includes(id) ? "got" : ""}"><span>${ic}</span><b>${nm}</b><small>${ds}</small></div>`; }).join("");
     $("#sim").style.display = me ? "" : "none"; renderClip();
   }
   function enter() {
@@ -67,13 +71,15 @@
     $("#dlg").classList.add("on");
   }
   function begin(p) {
-    me = p; db.last = p.name.toLowerCase(); save(); msg(""); run = {}; runT0 = performance.now();
+    if (window.Frog) Frog.reset();
+    Quiz.reset();
+    me = p; inGame = false; db.last = p.name.toLowerCase(); save(); msg(""); run = {}; runT0 = performance.now();
     $("#intro").classList.remove("on"); playing = true;
     if (window.menuExit) menuExit();
     const c = document.getElementById("three-canvas"); if (c) c.focus();
   }
   function home() {
-    playing = false; $("#intro").classList.add("on"); window.menuMode = true;
+    inGame = false; playing = false; $("#intro").classList.add("on"); window.menuMode = true;
     if (document.exitPointerLock) document.exitPointerLock();
     show(0);
   }
@@ -83,9 +89,16 @@
     p.ev = p.ev || {}; p.ev[id] = Math.max(p.ev[id] || 0, sc); p.bestScore = sumEv(p); run[id] = sc;
     let done = false, t = 0;
     if (Object.keys(run).length >= 3) { done = true; t = Math.round((performance.now() - runT0) / 1000); p.plays++; if (p.bestTime == null || t < p.bestTime) p.bestTime = t; run = {}; runT0 = performance.now(); }
-    ACH.filter(a => !p.ach.includes(a[0]) && a[4](p, { done, t })).forEach(a => { p.ach.push(a[0]); toast(`🎉 解鎖成就「${a[2]}」`); });
+    check(p, { done, t });
+  }
+  function check(p, r) {
+    ACH.filter(a => !p.ach.includes(a[0]) && a[4](p, r)).forEach(a => { p.ach.push(a[0]); toast(`🎉 解鎖${a[5] ? "隱藏" : ""}成就「${a[2]}」`); });
     save();
   }
+  function ending() { if (me) { me.ending = true; check(me, {}); } home(); }
+  function open(n) { inGame = true; playing = false; $("#intro").classList.add("on"); show(n); }
+  function back() { if (!inGame) return show(0); inGame = false; playing = true; $("#intro").classList.remove("on"); }
+  $("#goHome").onclick = home;
   const rnd = (a, b) => a + Math.random() * (b - a) | 0;
 
   const go = n => () => show(n);
@@ -93,7 +106,7 @@
   $("#mRank").onclick = go(3); $("#mSet").onclick = go(4); $("#mLoad").onclick = go(5); $("#clip").onclick = go(3);
   $("#mQuit").onclick = () => { try { window.close(); } catch (e) {} show(6); };
   $("#next").onclick = () => show(flow === "start" ? 2 : 0); $("#go").onclick = enter;
-  document.querySelectorAll("#intro .back").forEach(b => b.onclick = go(0));
+  document.querySelectorAll("#intro .back").forEach(b => b.onclick = back);
   $("#saves").onclick = e => { const b = e.target.closest(".save"); if (b) begin(db.players[b.dataset.k]); };
   db.cfg = db.cfg || { rot: true, speed: 3 }; window.menuCfg = db.cfg;
   $("#cRot").checked = db.cfg.rot !== false; $("#cSpd").value = db.cfg.speed;
@@ -114,11 +127,11 @@
   // 按鍵：空白鍵＝下一頁；介紹頁開著時不讓遊戲吃到按鍵；遊戲中按 H 回主頁
   addEventListener("keydown", e => {
     if ($("#intro").classList.contains("on")) {
-      if (e.code === "Space" && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") { if (page === 0) { e.preventDefault(); flow = "start"; show(1); } else if (page === 1 && flow === "start") { e.preventDefault(); show(2); } }
-      if (e.code === "Escape" && page > 0) show(0);
+      if (Keys.is(e, "next") && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") { if (page === 0) { e.preventDefault(); flow = "start"; show(1); } else if (page === 1 && flow === "start") { e.preventDefault(); show(2); } }
+      if (e.code === "Escape" && page > 0) back();
       if (e.code === "Enter" && e.target.id === "name") enter();
       e.stopImmediatePropagation();
-    } else if (e.code === "KeyH" && !e.repeat) home();
+    } else if (Keys.is(e, "home") && !e.repeat) home();
   }, true);
   setInterval(() => { if (playing && me && !document.hidden) { me.playSec++; if (me.playSec % 5 === 0) save(); } }, 1000);
   addEventListener("pagehide", save);
@@ -130,7 +143,7 @@
     $("#intro").style.setProperty("--n", n.toFixed(2));
   }, 400);
   const last = db.players[db.last]; if (last) $("#name").value = last.name;
-  window.Crisis = { finishEvent, get player() { return me; } };
+  window.Crisis = { finishEvent, ending, open, get player() { return me; } };
   show(0);
 })();
 

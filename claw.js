@@ -2,7 +2,7 @@
 const Claw = (() => {
   const $ = s => document.querySelector(s), D = "assets/claw/";
   const X0 = 215, X1 = 1235, HOLE = 280, RAIL = 275, TOP = 330, HH = 250, OY = 70, N = 13; // 左右範圍、出口、滑軌、爪子高度、上方裁掉的高度、娃娃數量
-  const NAMES = ["灰色小車", "星星精靈", "小新抱枕", "多面體小熊", "捲髮帥哥", "指指大叔", "黑外套男孩", "比心奶蛙", "趴趴奶蛙", "螺旋奶蛙", "蛋蛋奶蛙", "功夫奶蛙", "精靈趴趴"]; // 依序對應 p1~p13.png
+  const NAMES = ["特斯拉", "奶綠", "大頭小新", "娃娃機熊", "整容強森", "你長得像我妹妹", "楓之谷", "比心奶蛙", "長腳奶球", "奶屎", "奶蛋", "奶師傅", "萊姆綠"]; // 依序對應 p1~p13.png
   const sc = z => 0.8 + 0.3 * z, floorY = z => 735 + 55 * z, restY = z => TOP + 40 * z, downY = z => floorY(z) - 63 * sc(z) - HH * sc(z); // z：0＝最裡面，1＝最前面
   document.head.insertAdjacentHTML("beforeend", `<style>
     #claw{position:fixed;inset:0;z-index:160;display:none;overflow:hidden}
